@@ -42,7 +42,7 @@ Collaborative code editor for Cloud Computing and Big Data course
     - invite users
     - login
     - code execution
-- Code collaboration
+- [Code collaboration](https://www.youtube.com/watch?v=NKGTsxvQK9g)
     - working poc
 - Code execution
     - take a python file as an input (for now only py)
