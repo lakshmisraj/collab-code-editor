@@ -48,7 +48,7 @@ Collaborative code editor for Cloud Computing and Big Data course
     - take a python file as an input (for now only py)
     - run the file in a EC2 container
     - store the output in a dynanoDB table
-- Versioning and history (but i guess we can store the whole file)
+- Versioning and history
 
 #### Other tasks
 - Auth (later on)
