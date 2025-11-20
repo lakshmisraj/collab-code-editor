@@ -30,3 +30,26 @@ Collaborative code editor for Cloud Computing and Big Data course
 
 ### Tables
 ![Tables](images/tables.png)
+
+
+
+### Dividing tasks
+
+#### Pain points
+- Frontend
+    - code editor
+    - history and diff
+    - invite users
+    - login
+    - code execution
+- [Code collaboration](https://www.youtube.com/watch?v=NKGTsxvQK9g)
+    - working poc
+- Code execution
+    - take a python file as an input (for now only py)
+    - run the file in a EC2 container
+    - store the output in a dynanoDB table
+- Versioning and history
+
+#### Other tasks
+- Auth (later on)
+- APIs for creating project, user, invite user etc
