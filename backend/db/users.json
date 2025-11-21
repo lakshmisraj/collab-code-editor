@@ -1,0 +1,16 @@
+[
+  {
+    "id": "ad57151e-b7ae-4439-9096-ce1ff4823fa0",
+    "email": "me@example.com",
+    "projects": [
+      "2d597465-c170-4310-939d-36eddd3b702b"
+    ]
+  },
+  {
+    "id": "64c2c1ea-1a72-4d9b-8102-88909d048f86",
+    "email": "collab@example.com",
+    "projects": [
+      "2d597465-c170-4310-939d-36eddd3b702b"
+    ]
+  }
+]
