@@ -16,3 +16,4 @@
 ## Progress
 - Created s3 bucket
 - Created lambda with S3 execution full access permissions
+- Created API gateway
