@@ -2,23 +2,61 @@ import * as Y from "yjs"
 import { WebsocketProvider } from "y-websocket"
 import { useState, useEffect, useRef } from "react"
 
+// session id helper functions -----------------
+function generateSessionId() {
+  return Math.random().toString(36).substring(2, 10)
+}
+
+function getSessionIdFromURL() {
+  const params = new URLSearchParams(window.location.search)
+  return params.get("session")
+}
+
+function setSessionIdInURL(sessionId) {
+  const params = new URLSearchParams(window.location.search)
+  params.set("session", sessionId)
+  window.history.replaceState(
+    {},
+    "",
+    `${window.location.pathname}?${params.toString()}`
+  )
+}
+// ----------------------------------------------------
+
+// main component
 export default function ServerlessFrontend() {
   const [code, setCode] = useState("// Write your function or request here\n\n")
   const [output, setOutput] = useState("")
   const [versions, setVersions] = useState([])
   const [title, setTitle] = useState("Untitled Version")
+  const [sessionId, setSessionId] = useState(null)
 
   const ydocRef = useRef(null)
   const ytextRef = useRef(null)
   const providerRef = useRef(null)
 
+  // Manage session ID in URL
+  useEffect(() => {
+    let id = getSessionIdFromURL()
+
+    if (!id) {
+      id = generateSessionId()
+      setSessionIdInURL(id)
+    }
+
+    setSessionId(id)
+  }, [])
+
+  // Initialize Yjs and WebSocket provider
   useEffect(() => {
     console.log("-----Initializing Yjs")
-    const ydoc = new Y.Doc()
 
+    if (!sessionId) return
+
+    const ydoc = new Y.Doc()
     const provider = new WebsocketProvider(
       "ws://localhost:1234",   // local collab server for now
-      "demo-room",             // later: session-id from URL
+      sessionId,
       ydoc
     )
 
@@ -26,7 +64,6 @@ export default function ServerlessFrontend() {
 
     console.log("----- Yjs doc created:", ydoc)
     console.log("----- Yjs text created:", ytext)
-
 
     ydocRef.current = ydoc
     ytextRef.current = ytext
@@ -37,10 +74,10 @@ export default function ServerlessFrontend() {
       provider.destroy()
       ydoc.destroy()
     }
-  }, [])
+  }, [sessionId])
 
   useEffect(() => {
-    if (!ytextRef.current) return
+    if (!sessionId || !ytextRef.current) return
 
     const ytext = ytextRef.current
 
@@ -48,12 +85,15 @@ export default function ServerlessFrontend() {
       setCode(ytext.toString())
     }
 
+    // Initial sync
+    setCode(ytext.toString())
+
     ytext.observe(updateCode)
 
     return () => {
       ytext.unobserve(updateCode)
     }
-  }, [])
+  }, [sessionId])
 
   const handleChange = (e) => {
     const newValue = e.target.value
@@ -109,6 +149,58 @@ export default function ServerlessFrontend() {
         {/* Editor Section */}
         <div style={{ backgroundColor: 'white', borderRadius: '12px', boxShadow: '0 4px 6px rgba(0,0,0,0.1)', padding: '24px', border: '2px solid #e5e7eb' }}>
           <h2 style={{ fontSize: '24px', fontWeight: 'bold', marginBottom: '16px', color: '#1f2937' }}>Code Editor</h2>
+
+          <div
+            style={{
+              display: "flex",
+              alignItems: "center",
+              gap: "12px",
+              padding: "10px 14px",
+              marginBottom: "16px",
+              backgroundColor: "#f9fafb",
+              border: "1px solid #e5e7eb",
+              borderRadius: "8px",
+              fontSize: "14px",
+            }}
+          >
+            <span style={{ fontWeight: "600", color: "#374151" }}>
+              Share link
+            </span>
+
+            <code
+              style={{
+                flex: 1,
+                backgroundColor: "#111827",
+                color: "#e5e7eb",
+                padding: "6px 10px",
+                borderRadius: "6px",
+                fontSize: "13px",
+                overflow: "hidden",
+                textOverflow: "ellipsis",
+                whiteSpace: "nowrap",
+              }}
+              title={window.location.href}
+            >
+              {window.location.href}
+            </code>
+            <button
+              onClick={() => navigator.clipboard.writeText(window.location.href)}
+              style={{
+                padding: "6px 10px",
+                backgroundColor: "#2563eb",
+                color: "white",
+                border: "none",
+                borderRadius: "6px",
+                cursor: "pointer",
+                fontSize: "13px",
+                fontWeight: "600",
+              }}
+              onMouseOver={(e) => e.target.style.backgroundColor = "#1d4ed8"}
+              onMouseOut={(e) => e.target.style.backgroundColor = "#2563eb"}
+            >
+              Copy
+            </button>
+          </div>
 
           <div style={{ position: 'relative', marginBottom: '16px' }}>
             <textarea
