@@ -23,33 +23,216 @@ function setSessionIdInURL(sessionId) {
 }
 // ----------------------------------------------------
 
-// main component
-export default function ServerlessFrontend() {
+// Login Component
+function LoginPage({ onJoin }) {
+  const [sessionId, setSessionId] = useState("")
+  const [username, setUsername] = useState("")
+  const [error, setError] = useState("")
+
+  const generateNewSessionId = () => {
+    const randomId = Math.random().toString(36).substring(2, 10)
+    setSessionId(randomId)
+  }
+
+  const handleJoinSession = () => {
+    setError("")
+
+    if (!sessionId.trim()) {
+      setError("Please enter or generate a Session ID")
+      return
+    }
+
+    if (!username.trim()) {
+      setError("Please enter your username")
+      return
+    }
+
+    onJoin(sessionId, username)
+  }
+
+  return (
+    <div style={{
+      position: 'fixed',
+      top: 0,
+      left: 0,
+      right: 0,
+      bottom: 0,
+      display: 'flex',
+      alignItems: 'center',
+      justifyContent: 'center',
+      backgroundColor: '#ffffff'
+    }}>
+      <div style={{
+        backgroundColor: '#1e293b',
+        borderRadius: '12px',
+        boxShadow: '0 8px 32px rgba(0,0,0,0.4)',
+        padding: '48px',
+        width: '100%',
+        maxWidth: '440px',
+        border: '1px solid #334155'
+      }}>
+        <div style={{ textAlign: 'center', marginBottom: '40px' }}>
+          <h1 style={{
+            fontSize: '28px',
+            fontWeight: '700',
+            margin: '0 0 8px 0',
+            color: '#f1f5f9'
+          }}>
+            Code Editor
+          </h1>
+          <p style={{
+            fontSize: '14px',
+            margin: 0,
+            color: '#94a3b8'
+          }}>
+            Collaborate in real-time
+          </p>
+        </div>
+
+        <div style={{ marginBottom: '20px' }}>
+          <label style={{
+            display: 'block',
+            fontSize: '13px',
+            fontWeight: '600',
+            color: '#cbd5e1',
+            marginBottom: '8px'
+          }}>
+            Session ID
+          </label>
+          <div style={{ display: 'flex', gap: '8px' }}>
+            <input
+              type="text"
+              value={sessionId}
+              onChange={(e) => setSessionId(e.target.value)}
+              placeholder="Enter Session ID"
+              style={{
+                flex: 1,
+                padding: '12px 14px',
+                border: '1px solid #475569',
+                borderRadius: '6px',
+                fontSize: '14px',
+                outline: 'none',
+                backgroundColor: '#0f172a',
+                color: '#e2e8f0'
+              }}
+              onFocus={(e) => e.target.style.borderColor = '#3b82f6'}
+              onBlur={(e) => e.target.style.borderColor = '#475569'}
+            />
+            <button
+              onClick={generateNewSessionId}
+              style={{
+                padding: '12px 18px',
+                backgroundColor: '#475569',
+                color: '#e2e8f0',
+                border: 'none',
+                borderRadius: '6px',
+                fontSize: '13px',
+                fontWeight: '600',
+                cursor: 'pointer',
+                whiteSpace: 'nowrap'
+              }}
+              onMouseOver={(e) => e.target.style.backgroundColor = '#64748b'}
+              onMouseOut={(e) => e.target.style.backgroundColor = '#475569'}
+            >
+              Generate
+            </button>
+          </div>
+        </div>
+
+        <div style={{ marginBottom: '28px' }}>
+          <label style={{
+            display: 'block',
+            fontSize: '13px',
+            fontWeight: '600',
+            color: '#cbd5e1',
+            marginBottom: '8px'
+          }}>
+            Username
+          </label>
+          <input
+            type="text"
+            value={username}
+            onChange={(e) => setUsername(e.target.value)}
+            placeholder="Enter your username"
+            style={{
+              width: '100%',
+              padding: '12px 14px',
+              border: '1px solid #475569',
+              borderRadius: '6px',
+              fontSize: '14px',
+              outline: 'none',
+              boxSizing: 'border-box',
+              backgroundColor: '#0f172a',
+              color: '#e2e8f0'
+            }}
+            onFocus={(e) => e.target.style.borderColor = '#3b82f6'}
+            onBlur={(e) => e.target.style.borderColor = '#475569'}
+          />
+        </div>
+
+        {error && (
+          <div style={{
+            padding: '12px 14px',
+            backgroundColor: '#450a0a',
+            border: '1px solid #7f1d1d',
+            borderRadius: '6px',
+            color: '#fca5a5',
+            fontSize: '13px',
+            marginBottom: '20px'
+          }}>
+            {error}
+          </div>
+        )}
+
+        <button
+          onClick={handleJoinSession}
+          style={{
+            width: '100%',
+            padding: '13px',
+            backgroundColor: '#3b82f6',
+            color: 'white',
+            border: 'none',
+            borderRadius: '6px',
+            fontSize: '15px',
+            fontWeight: '600',
+            cursor: 'pointer'
+          }}
+          onMouseOver={(e) => e.target.style.backgroundColor = '#2563eb'}
+          onMouseOut={(e) => e.target.style.backgroundColor = '#3b82f6'}
+        >
+          Join Session
+        </button>
+
+        <div style={{
+          marginTop: '28px',
+          padding: '14px',
+          backgroundColor: '#0f172a',
+          borderRadius: '6px',
+          fontSize: '12px',
+          color: '#94a3b8',
+          textAlign: 'center',
+          border: '1px solid #334155'
+        }}>
+          Share the Session ID with others to collaborate
+        </div>
+      </div>
+    </div>
+  )
+}
+
+// Main Editor Component
+function EditorPage({ sessionId }) {
   const [code, setCode] = useState("// Write your function or request here\n\n")
   const [output, setOutput] = useState("")
   const [versions, setVersions] = useState([])
   const [title, setTitle] = useState("Untitled Version")
-  const [sessionId, setSessionId] = useState(null)
-  const [username, setUsername] = useState("")
   const [presenceUsers, setPresenceUsers] = useState([])
 
   const ydocRef = useRef(null)
   const ytextRef = useRef(null)
   const providerRef = useRef(null)
 
-  // Manage session ID in URL--------------------------------
-  useEffect(() => {
-    let id = getSessionIdFromURL()
-
-    if (!id) {
-      id = generateSessionId()
-      setSessionIdInURL(id)
-    }
-
-    setSessionId(id)
-  }, [])
-
-  // Initialize Yjs and WebSocket provider------------------
+  // Initialize Yjs and WebSocket provider
   useEffect(() => {
     console.log("-----Initializing Yjs")
 
@@ -57,17 +240,17 @@ export default function ServerlessFrontend() {
 
     const ydoc = new Y.Doc()
     const provider = new WebsocketProvider(
-      "ws://localhost:1234",   // local collab server for now
+      "ws://localhost:1234",
       sessionId,
       ydoc
     )
 
     const ytext = ydoc.getText("code")
 
-    // Set a random user name and color for awareness
+    // Set a random user color for awareness
     provider.awareness.setLocalState({
       user: {
-        name: username,
+        name: "User",
         color: "#" + Math.floor(Math.random() * 16777215).toString(16),
       },
     })
@@ -84,9 +267,9 @@ export default function ServerlessFrontend() {
       provider.destroy()
       ydoc.destroy()
     }
-  }, [sessionId, username])
+  }, [sessionId])
 
-  // Handle presence awareness updates------------------------------------
+  // Handle presence awareness updates
   useEffect(() => {
     const provider = providerRef.current
     if (!provider) return
@@ -95,8 +278,6 @@ export default function ServerlessFrontend() {
 
     const handleAwarenessChange = () => {
       const states = Array.from(awareness.getStates().values())
-
-      // Extract user objects only
       const users = states
         .map((state) => state.user)
         .filter(Boolean)
@@ -112,8 +293,6 @@ export default function ServerlessFrontend() {
     }
   }, [sessionId])
 
-
-  // Sync Yjs text changes to local state---------------------------
   useEffect(() => {
     if (!sessionId || !ytextRef.current) return
 
@@ -123,9 +302,7 @@ export default function ServerlessFrontend() {
       setCode(ytext.toString())
     }
 
-    // Initial sync
     setCode(ytext.toString())
-
     ytext.observe(updateCode)
 
     return () => {
@@ -133,7 +310,6 @@ export default function ServerlessFrontend() {
     }
   }, [sessionId])
 
-  // Handle local code edits--------------------------------
   const handleChange = (e) => {
     const newValue = e.target.value
     console.log("Local edit length:", newValue.length)
@@ -146,7 +322,6 @@ export default function ServerlessFrontend() {
     })
   }
 
-  // Handle Run and Save actions---------------------------
   const handleRun = async () => {
     setOutput("Running...\n")
 
@@ -184,7 +359,6 @@ export default function ServerlessFrontend() {
     setTitle("Untitled Version")
   }
 
-  // Load version from history---------------------------
   const loadVersion = (version) => {
     setCode(version.code)
     setTitle(version.title)
@@ -193,42 +367,34 @@ export default function ServerlessFrontend() {
   return (
     <div style={{ minHeight: '100vh', margin: 0, padding: '8px', backgroundColor: '#f3f4f6', boxSizing: 'border-box', width: '100vw' }}>
       <div style={{ display: 'grid', gridTemplateColumns: '60% 40%', gap: '16px' }}>
-
-        {/* Editor Section */}
         <div style={{ backgroundColor: 'white', borderRadius: '12px', boxShadow: '0 4px 6px rgba(0,0,0,0.1)', padding: '24px', border: '2px solid #e5e7eb' }}>
-          <h2 style={{ fontSize: '24px', fontWeight: 'bold', marginBottom: '16px', color: '#1f2937' }}>Code Editor</h2>
+          <h2 style={{ fontSize: '24px', fontWeight: 'bold', marginBottom: '16px', color: '#1f2937' }}>
+            Code Editor
+          </h2>
 
-          <div
-            style={{
-              display: "flex",
-              alignItems: "center",
-              gap: "12px",
-              padding: "10px 14px",
-              marginBottom: "16px",
-              backgroundColor: "#f9fafb",
-              border: "1px solid #e5e7eb",
-              borderRadius: "8px",
-              fontSize: "14px",
-            }}
-          >
-            <span style={{ fontWeight: "600", color: "#374151" }}>
-              Share link
-            </span>
-
-            <code
-              style={{
-                flex: 1,
-                backgroundColor: "#111827",
-                color: "#e5e7eb",
-                padding: "6px 10px",
-                borderRadius: "6px",
-                fontSize: "13px",
-                overflow: "hidden",
-                textOverflow: "ellipsis",
-                whiteSpace: "nowrap",
-              }}
-              title={window.location.href}
-            >
+          <div style={{
+            display: "flex",
+            alignItems: "center",
+            gap: "12px",
+            padding: "10px 14px",
+            marginBottom: "16px",
+            backgroundColor: "#f9fafb",
+            border: "1px solid #e5e7eb",
+            borderRadius: "8px",
+            fontSize: "14px",
+          }}>
+            <span style={{ fontWeight: "600", color: "#374151" }}>Share link</span>
+            <code style={{
+              flex: 1,
+              backgroundColor: "#111827",
+              color: "#e5e7eb",
+              padding: "6px 10px",
+              borderRadius: "6px",
+              fontSize: "13px",
+              overflow: "hidden",
+              textOverflow: "ellipsis",
+              whiteSpace: "nowrap",
+            }} title={window.location.href}>
               {window.location.href}
             </code>
             <button
@@ -252,7 +418,6 @@ export default function ServerlessFrontend() {
 
           <div style={{ position: 'relative', marginBottom: '16px' }}>
             <textarea
-              className="font-mono text-sm"
               value={code}
               onChange={handleChange}
               placeholder="Write your code here..."
@@ -288,9 +453,7 @@ export default function ServerlessFrontend() {
           </div>
 
           <div style={{ display: 'flex', gap: '12px', marginBottom: '24px' }}>
-            <button
-              onClick={handleRun}
-              style={{
+            <button onClick={handleRun} style={{
                 padding: '10px 24px',
                 backgroundColor: '#2563eb',
                 color: 'white',
@@ -321,9 +484,7 @@ export default function ServerlessFrontend() {
               }}
             />
 
-            <button
-              onClick={handleSave}
-              style={{
+            <button onClick={handleSave} style={{
                 padding: '10px 24px',
                 backgroundColor: '#16a34a',
                 color: 'white',
@@ -358,7 +519,6 @@ export default function ServerlessFrontend() {
           </div>
         </div>
 
-        {/* Version History Section */}
         <div style={{ backgroundColor: 'white', borderRadius: '12px', boxShadow: '0 4px 6px rgba(0,0,0,0.1)', padding: '24px', border: '2px solid #e5e7eb', width: '90%' }}>
           <h2 style={{ fontSize: '24px', fontWeight: 'bold', marginBottom: '16px', color: '#1f2937' }}>Version History</h2>
 
@@ -396,4 +556,31 @@ export default function ServerlessFrontend() {
       </div>
     </div>
   )
+}
+
+// Main App Component
+export default function ServerlessFrontend() {
+  const [showLogin, setShowLogin] = useState(true)
+  const [sessionId, setSessionId] = useState(null)
+
+  useEffect(() => {
+    const urlSessionId = getSessionIdFromURL()
+
+    if (urlSessionId) {
+      setSessionId(urlSessionId)
+      setShowLogin(false)
+    }
+  }, [])
+
+  const handleJoin = (newSessionId, newUsername) => {
+    setSessionId(newSessionId)
+    setSessionIdInURL(newSessionId)
+    setShowLogin(false)
+  }
+
+  if (showLogin) {
+    return <LoginPage onJoin={handleJoin} />
+  }
+
+  return <EditorPage sessionId={sessionId} />
 }
