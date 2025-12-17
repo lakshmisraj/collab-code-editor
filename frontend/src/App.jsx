@@ -30,12 +30,14 @@ export default function ServerlessFrontend() {
   const [versions, setVersions] = useState([])
   const [title, setTitle] = useState("Untitled Version")
   const [sessionId, setSessionId] = useState(null)
+  const [username, setUsername] = useState("")
+  const [presenceUsers, setPresenceUsers] = useState([])
 
   const ydocRef = useRef(null)
   const ytextRef = useRef(null)
   const providerRef = useRef(null)
 
-  // Manage session ID in URL
+  // Manage session ID in URL--------------------------------
   useEffect(() => {
     let id = getSessionIdFromURL()
 
@@ -47,7 +49,7 @@ export default function ServerlessFrontend() {
     setSessionId(id)
   }, [])
 
-  // Initialize Yjs and WebSocket provider
+  // Initialize Yjs and WebSocket provider------------------
   useEffect(() => {
     console.log("-----Initializing Yjs")
 
@@ -62,6 +64,14 @@ export default function ServerlessFrontend() {
 
     const ytext = ydoc.getText("code")
 
+    // Set a random user name and color for awareness
+    provider.awareness.setLocalState({
+      user: {
+        name: username,
+        color: "#" + Math.floor(Math.random() * 16777215).toString(16),
+      },
+    })
+
     console.log("----- Yjs doc created:", ydoc)
     console.log("----- Yjs text created:", ytext)
 
@@ -74,8 +84,36 @@ export default function ServerlessFrontend() {
       provider.destroy()
       ydoc.destroy()
     }
+  }, [sessionId, username])
+
+  // Handle presence awareness updates------------------------------------
+  useEffect(() => {
+    const provider = providerRef.current
+    if (!provider) return
+
+    const awareness = provider.awareness
+
+    const handleAwarenessChange = () => {
+      const states = Array.from(awareness.getStates().values())
+
+      // Extract user objects only
+      const users = states
+        .map((state) => state.user)
+        .filter(Boolean)
+
+      setPresenceUsers(users)
+    }
+
+    awareness.on("change", handleAwarenessChange)
+    handleAwarenessChange()
+
+    return () => {
+      awareness.off("change", handleAwarenessChange)
+    }
   }, [sessionId])
 
+
+  // Sync Yjs text changes to local state---------------------------
   useEffect(() => {
     if (!sessionId || !ytextRef.current) return
 
@@ -95,6 +133,7 @@ export default function ServerlessFrontend() {
     }
   }, [sessionId])
 
+  // Handle local code edits--------------------------------
   const handleChange = (e) => {
     const newValue = e.target.value
     console.log("Local edit length:", newValue.length)
@@ -107,7 +146,7 @@ export default function ServerlessFrontend() {
     })
   }
 
-
+  // Handle Run and Save actions---------------------------
   const handleRun = async () => {
     setOutput("Running...\n")
 
@@ -137,6 +176,7 @@ export default function ServerlessFrontend() {
     setTitle("Untitled Version")
   }
 
+  // Load version from history---------------------------
   const loadVersion = (version) => {
     setCode(version.code)
     setTitle(version.title)
