@@ -151,14 +151,22 @@ export default function ServerlessFrontend() {
     setOutput("Running...\n")
 
     try {
-      const response = await fetch("https://YOUR_API_URL_HERE/login", {
+      const response = await fetch("https://ruv7giewq2.execute-api.us-east-1.amazonaws.com/dev/execute", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ input: code })
       })
 
       const data = await response.json()
-      setOutput(JSON.stringify(data, null, 2))
+
+      if (data.stdout) {
+        setOutput(data.stdout)
+      } else if (data.stderr) {
+        setOutput("Error: " + data.stderr)
+      } else {
+        setOutput("No output")
+      }
+      
     } catch (error) {
       setOutput("Error: " + error.message)
     }
