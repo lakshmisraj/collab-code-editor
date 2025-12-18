@@ -6,6 +6,7 @@ import {
   generateFiveCharId,
   reconstructDocumentStates,
 } from "./VersioningHelpers";
+import { joinProject } from "./Project";
 
 // session id helper functions -----------------
 
@@ -25,14 +26,13 @@ function setSessionIdInURL(sessionId) {
 }
 
 function getTabId() {
-  let tabId = sessionStorage.getItem("tabId")
+  let tabId = sessionStorage.getItem("tabId");
   if (!tabId) {
-    tabId = crypto.randomUUID()
-    sessionStorage.setItem("tabId", tabId)
+    tabId = crypto.randomUUID();
+    sessionStorage.setItem("tabId", tabId);
   }
-  return tabId
+  return tabId;
 }
-
 
 // helper function to convert index to line/col
 function indexToLineCol(text, index) {
@@ -91,17 +91,18 @@ function getCaretCoordinates(textarea, index) {
 }
 
 // Login Component -----------------------------------------------------------
-function LoginPage({ onJoin }) {
-  const [sessionId, setSessionId] = useState("");
+function LoginPage({ onJoin, initialSessionId }) {
+  const [sessionId, setSessionId] = useState(initialSessionId || "");
   const [username, setUsername] = useState("");
   const [error, setError] = useState("");
+  const [loading, setLoading] = useState(false);
 
   const generateNewSessionId = () => {
     const randomId = Math.random().toString(36).substring(2, 10);
     setSessionId(randomId);
   };
 
-  const handleJoinSession = () => {
+  const handleJoinSession = async () => {
     setError("");
 
     if (!sessionId.trim()) {
@@ -114,7 +115,15 @@ function LoginPage({ onJoin }) {
       return;
     }
 
-    onJoin(sessionId, username);
+    try {
+      setLoading(true);
+      await onJoin(sessionId, username);
+    } catch (err) {
+      console.error(err);
+      setError("Failed to join session. Please try again.");
+    } finally {
+      setLoading(false);
+    }
   };
 
   return (
@@ -192,11 +201,10 @@ function LoginPage({ onJoin }) {
                 backgroundColor: "#0f172a",
                 color: "#e2e8f0",
               }}
-              onFocus={(e) => (e.target.style.borderColor = "#3b82f6")}
-              onBlur={(e) => (e.target.style.borderColor = "#475569")}
             />
             <button
               onClick={generateNewSessionId}
+              disabled={loading}
               style={{
                 padding: "12px 18px",
                 backgroundColor: "#475569",
@@ -205,11 +213,8 @@ function LoginPage({ onJoin }) {
                 borderRadius: "6px",
                 fontSize: "13px",
                 fontWeight: "600",
-                cursor: "pointer",
-                whiteSpace: "nowrap",
+                cursor: loading ? "not-allowed" : "pointer",
               }}
-              onMouseOver={(e) => (e.target.style.backgroundColor = "#64748b")}
-              onMouseOut={(e) => (e.target.style.backgroundColor = "#475569")}
             >
               Generate
             </button>
@@ -244,8 +249,6 @@ function LoginPage({ onJoin }) {
               backgroundColor: "#0f172a",
               color: "#e2e8f0",
             }}
-            onFocus={(e) => (e.target.style.borderColor = "#3b82f6")}
-            onBlur={(e) => (e.target.style.borderColor = "#475569")}
           />
         </div>
 
@@ -267,21 +270,20 @@ function LoginPage({ onJoin }) {
 
         <button
           onClick={handleJoinSession}
+          disabled={loading}
           style={{
             width: "100%",
             padding: "13px",
-            backgroundColor: "#3b82f6",
+            backgroundColor: loading ? "#64748b" : "#3b82f6",
             color: "white",
             border: "none",
             borderRadius: "6px",
             fontSize: "15px",
             fontWeight: "600",
-            cursor: "pointer",
+            cursor: loading ? "not-allowed" : "pointer",
           }}
-          onMouseOver={(e) => (e.target.style.backgroundColor = "#2563eb")}
-          onMouseOut={(e) => (e.target.style.backgroundColor = "#3b82f6")}
         >
-          Join Session
+          {loading ? "Joining..." : "Join Session"}
         </button>
 
         <div
@@ -305,14 +307,15 @@ function LoginPage({ onJoin }) {
 
 // Main Editor Component ---------------------------------------------------
 function EditorPage({ sessionId, username }) {
-  const [code, setCode] = useState(
-    "// Write your function or request here\n\n"
-  );
+  const [code, setCode] = useState("");
   const [output, setOutput] = useState("");
   const [versions, setVersions] = useState([]);
   const [title, setTitle] = useState("Untitled Version");
   const [presenceUsers, setPresenceUsers] = useState([]);
   const [isRefreshing, setIsRefreshing] = useState(false);
+  const [editMode, setEditMode] = useState(true);
+  const [versionCode, setVersionCode] = useState("");
+  const [lastEdit, setLastEdit] = useState(new Date());
 
   const ydocRef = useRef(null);
   const ytextRef = useRef(null);
@@ -392,17 +395,16 @@ function EditorPage({ sessionId, username }) {
 
   // Clear awareness on tab close/refresh ----------------------------------
   useEffect(() => {
-    const provider = providerRef.current
-    if (!provider) return
+    const provider = providerRef.current;
+    if (!provider) return;
 
     const handleUnload = () => {
-      provider.awareness.setLocalState(null)
-    }
+      provider.awareness.setLocalState(null);
+    };
 
-    window.addEventListener("beforeunload", handleUnload)
-    return () => window.removeEventListener("beforeunload", handleUnload)
-  }, [])
-
+    window.addEventListener("beforeunload", handleUnload);
+    return () => window.removeEventListener("beforeunload", handleUnload);
+  }, []);
 
   // Sync Yjs text changes to local state ----------------------------------
   useEffect(() => {
@@ -434,6 +436,8 @@ function EditorPage({ sessionId, username }) {
       ytext.delete(0, ytext.length);
       ytext.insert(0, newValue);
     });
+
+    setLastEdit(new Date());
   };
 
   // Handle Run and Save actions---------------------------
@@ -481,7 +485,8 @@ function EditorPage({ sessionId, username }) {
 
   // Load version from history---------------------------
   const loadVersion = (version) => {
-    setCode(version.code);
+    setEditMode(false);
+    setVersionCode(version.code);
     setTitle(version.title);
   };
 
@@ -549,6 +554,10 @@ function EditorPage({ sessionId, username }) {
 
     // Remove the animation class after it completes (600ms matches the CSS)
     setTimeout(() => setIsRefreshing(false), 600);
+  };
+
+  const handleUpdateCode = () => {
+    setEditMode(true);
   };
 
   return (
@@ -698,112 +707,180 @@ function EditorPage({ sessionId, username }) {
             </div>
           </div>
 
-          <div style={{ position: "relative", marginBottom: "16px" }}>
-            <textarea
-              ref={textareaRef}
-              value={code}
-              onChange={(e) => {
-                handleChange(e);
-                // selection might move as you type
-                requestAnimationFrame(updateCursorAwareness);
-              }}
-              onSelect={() => requestAnimationFrame(updateCursorAwareness)}
-              onKeyUp={() => requestAnimationFrame(updateCursorAwareness)}
-              onMouseUp={() => requestAnimationFrame(updateCursorAwareness)}
-              className='font-mono text-sm'
-              placeholder='Write your code here...'
-              spellCheck='false'
-              style={{
-                width: "95%",
-                height: "500px",
-                padding: "16px",
-                tabSize: 2,
-                lineHeight: "1.5",
-                backgroundColor: "#1a1a1a",
-                color: "#e0e0e0",
-                border: "2px solid #404040",
-                borderRadius: "8px",
-                resize: "none",
-                outline: "none",
-                fontFamily: "monospace",
-              }}
-            />
+          {editMode ? (
+            <div style={{ position: "relative", marginBottom: "16px" }}>
+              <textarea
+                ref={textareaRef}
+                value={code}
+                onChange={(e) => {
+                  handleChange(e);
+                  // selection might move as you type
+                  requestAnimationFrame(updateCursorAwareness);
+                }}
+                onSelect={() => requestAnimationFrame(updateCursorAwareness)}
+                onKeyUp={() => requestAnimationFrame(updateCursorAwareness)}
+                onMouseUp={() => requestAnimationFrame(updateCursorAwareness)}
+                className='font-mono text-sm'
+                placeholder='Write your code here...'
+                spellCheck='false'
+                style={{
+                  width: "95%",
+                  height: "500px",
+                  padding: "16px",
+                  tabSize: 2,
+                  lineHeight: "1.5",
+                  backgroundColor: "#1a1a1a",
+                  color: "#e0e0e0",
+                  border: "2px solid #404040",
+                  borderRadius: "8px",
+                  resize: "none",
+                  outline: "none",
+                  fontFamily: "monospace",
+                }}
+              />
 
-            {/* Remote cursor overlay */}
-            <div
-              style={{
-                position: "absolute",
-                inset: 0,
-                pointerEvents: "none",
-              }}
-            >
-              {textareaRef.current &&
-                remoteCursors.map((u) => {
-                  const ta = textareaRef.current;
-                  const { left, top } = getCaretCoordinates(ta, u.cursor.head);
+              {/* Remote cursor overlay */}
+              <div
+                style={{
+                  position: "absolute",
+                  inset: 0,
+                  pointerEvents: "none",
+                }}
+              >
+                {textareaRef.current &&
+                  remoteCursors.map((u) => {
+                    const ta = textareaRef.current;
+                    const { left, top } = getCaretCoordinates(
+                      ta,
+                      u.cursor.head
+                    );
 
-                  const cs = window.getComputedStyle(ta);
-                  const borderLeft = parseFloat(cs.borderLeftWidth) || 0;
-                  const borderTop = parseFloat(cs.borderTopWidth) || 0;
+                    const cs = window.getComputedStyle(ta);
+                    const borderLeft = parseFloat(cs.borderLeftWidth) || 0;
+                    const borderTop = parseFloat(cs.borderTopWidth) || 0;
 
-                  const x = left - ta.scrollLeft + borderLeft;
-                  const y = top - ta.scrollTop + borderTop;
+                    const x = left - ta.scrollLeft + borderLeft;
+                    const y = top - ta.scrollTop + borderTop;
 
-                  return (
-                    <div
-                      key={u.clientId}
-                      style={{
-                        position: "absolute",
-                        left: x,
-                        top: y,
-                      }}
-                    >
-                      {/* caret */}
+                    return (
                       <div
+                        key={u.clientId}
                         style={{
-                          width: 2,
-                          height: 18,
-                          backgroundColor: u.user.color,
-                          borderRadius: 2,
-                        }}
-                      />
-
-                      {/* name tag */}
-                      <div
-                        style={{
-                          marginTop: 2,
-                          padding: "2px 6px",
-                          backgroundColor: u.user.color,
-                          color: "white",
-                          fontSize: 11,
-                          borderRadius: 999,
-                          fontWeight: 600,
-                          whiteSpace: "nowrap",
+                          position: "absolute",
+                          left: x,
+                          top: y,
                         }}
                       >
-                        {u.user.name}
-                      </div>
-                    </div>
-                  );
-                })}
-            </div>
+                        {/* caret */}
+                        <div
+                          style={{
+                            width: 2,
+                            height: 18,
+                            backgroundColor: u.user.color,
+                            borderRadius: 2,
+                          }}
+                        />
 
-            <div
-              style={{
-                position: "absolute",
-                top: "8px",
-                right: "8px",
-                fontSize: "12px",
-                color: "#d0d0d0",
-                backgroundColor: "#2a2a2a",
-                padding: "4px 8px",
-                borderRadius: "4px",
-                fontFamily: "monospace",
-              }}
-            >
-              {code.split("\n").length} lines
+                        {/* name tag */}
+                        <div
+                          style={{
+                            marginTop: 2,
+                            padding: "2px 6px",
+                            backgroundColor: u.user.color,
+                            color: "white",
+                            fontSize: 11,
+                            borderRadius: 999,
+                            fontWeight: 600,
+                            whiteSpace: "nowrap",
+                          }}
+                        >
+                          {u.user.name}
+                        </div>
+                      </div>
+                    );
+                  })}
+              </div>
+
+              <div
+                style={{
+                  position: "absolute",
+                  top: "8px",
+                  right: "8px",
+                  fontSize: "12px",
+                  color: "#d0d0d0",
+                  backgroundColor: "#2a2a2a",
+                  padding: "4px 8px",
+                  borderRadius: "4px",
+                  fontFamily: "monospace",
+                }}
+              >
+                {code.split("\n").length} lines
+              </div>
             </div>
-          </div>
+          ) : (
+            <div style={{ position: "relative", marginBottom: "16px" }}>
+              <textarea
+                ref={textareaRef}
+                value={versionCode}
+                onSelect={() => requestAnimationFrame(updateCursorAwareness)}
+                onKeyUp={() => requestAnimationFrame(updateCursorAwareness)}
+                onMouseUp={() => requestAnimationFrame(updateCursorAwareness)}
+                className='font-mono text-sm'
+                placeholder='Write your code here...'
+                spellCheck='false'
+                style={{
+                  width: "95%",
+                  height: "500px",
+                  padding: "16px",
+                  tabSize: 2,
+                  lineHeight: "1.5",
+                  backgroundColor: "rgba(26, 26, 26, 0.85)", // slightly transparent dark
+                  color: "#b0b0b0", // muted gray text
+                  border: "2px solid #333333", // darker, less prominent border
+                  borderRadius: "8px",
+                  resize: "none",
+                  outline: "none",
+                  fontFamily: "monospace",
+                  cursor: "default", // signals non-editable
+                  userSelect: "text", // can still copy
+                  pointerEvents: "auto",
+                  transition: "background-color 0.2s, border-color 0.2s",
+                }}
+              />
+
+              <div
+                style={{
+                  position: "absolute",
+                  top: "8px",
+                  right: "8px",
+                  fontSize: "12px",
+                  color: "#d0d0d0",
+                  backgroundColor: "#2a2a2a",
+                  padding: "4px 8px",
+                  borderRadius: "4px",
+                  fontFamily: "monospace",
+                }}
+              >
+                View only mode
+              </div>
+
+              <div
+                style={{
+                  position: "absolute",
+                  top: "40px",
+                  right: "8px",
+                  fontSize: "12px",
+                  color: "#d0d0d0",
+                  backgroundColor: "#2a2a2a",
+                  padding: "4px 8px",
+                  borderRadius: "4px",
+                  fontFamily: "monospace",
+                }}
+              >
+                {versionCode.split("\n").length} lines
+              </div>
+            </div>
+          )}
 
           <div style={{ display: "flex", gap: "12px", marginBottom: "24px" }}>
             <button
@@ -963,9 +1040,39 @@ function EditorPage({ sessionId, username }) {
             </button>
           </div>
 
+          {/** Current Version */}
           <div
             style={{ display: "flex", flexDirection: "column", gap: "12px" }}
           >
+            <div
+              onClick={handleUpdateCode}
+              style={{
+                border: editMode ? "2px solid #3b82f6" : "2px solid #d1d5db",
+                borderRadius: "8px",
+                padding: "12px",
+                backgroundColor: editMode ? "#eff6ff" : "#ffffff",
+                cursor: "pointer",
+                marginBottom: "8px",
+                transition: "all 0.2s",
+              }}
+            >
+              <div style={{ fontWeight: "600", color: "#1f2937" }}>
+                {"Current Code"}
+              </div>
+              <div
+                style={{ fontSize: "12px", color: "#6b7280", marginTop: "4px" }}
+              >
+                {`Last edit: ${lastEdit.toLocaleString([], {
+                  year: "numeric",
+                  month: "2-digit",
+                  day: "2-digit",
+                  hour: "2-digit",
+                  minute: "2-digit",
+                })}`}
+              </div>
+            </div>
+            <hr style={{ border: "1px solid #d1d5db", margin: "8px 0" }} />
+
             {versions.length === 0 ? (
               <p style={{ color: "#6b7280", fontSize: "14px" }}>
                 No saved versions yet.
@@ -1015,39 +1122,30 @@ function EditorPage({ sessionId, username }) {
 
 // Main App Component
 export default function ServerlessFrontend() {
-  const [showLogin, setShowLogin] = useState(true);
-  const [sessionId, setSessionId] = useState(null);
+  const [sessionId, setSessionId] = useState(getSessionIdFromURL() || "");
   const [username, setUsername] = useState(null);
 
-  useEffect(() => {
-    const urlSessionId = getSessionIdFromURL()
-    if (!urlSessionId) return
+  const handleJoin = async (newSessionId, newUsername) => {
+    await joinProject(newSessionId, newUsername);
 
-    setSessionId(urlSessionId)
-
-    const tabId = getTabId()
-    const savedUsername = sessionStorage.getItem(
-      `username:${urlSessionId}:${tabId}`
-    )
-
-    if (savedUsername) {
-      setUsername(savedUsername)
-      setShowLogin(false)
-    }
-  }, [])
-
-  const handleJoin = (newSessionId, newUsername) => {
     setSessionId(newSessionId);
     setUsername(newUsername);
-    const tabId = getTabId();
-    sessionStorage.setItem(`username:${newSessionId}:${tabId}`, newUsername);
 
+    // Persist username for this session
+    localStorage.setItem(`username:${newSessionId}`, newUsername);
+
+    // Update URL with session
     setSessionIdInURL(newSessionId);
-    setShowLogin(false);
   };
 
-  if (showLogin) {
-    return <LoginPage onJoin={handleJoin} />;
+  // If username is set, show EditorPage, else show LoginPage
+  if (!username) {
+    return (
+      <LoginPage
+        onJoin={handleJoin}
+        initialSessionId={sessionId} // Pass prefilled session ID
+      />
+    );
   }
 
   return <EditorPage sessionId={sessionId} username={username} />;
