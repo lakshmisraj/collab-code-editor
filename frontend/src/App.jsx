@@ -6,6 +6,7 @@ import {
   generateFiveCharId,
   reconstructDocumentStates,
 } from "./VersioningHelpers";
+import { joinProject } from "./Project";
 
 // session id helper functions -----------------
 
@@ -85,13 +86,14 @@ function LoginPage({ onJoin }) {
   const [sessionId, setSessionId] = useState("");
   const [username, setUsername] = useState("");
   const [error, setError] = useState("");
+  const [loading, setLoading] = useState(false);
 
   const generateNewSessionId = () => {
     const randomId = Math.random().toString(36).substring(2, 10);
     setSessionId(randomId);
   };
 
-  const handleJoinSession = () => {
+  const handleJoinSession = async () => {
     setError("");
 
     if (!sessionId.trim()) {
@@ -104,7 +106,15 @@ function LoginPage({ onJoin }) {
       return;
     }
 
-    onJoin(sessionId, username);
+    try {
+      setLoading(true);
+      await onJoin(sessionId, username);
+    } catch (err) {
+      console.error(err);
+      setError("Failed to join session. Please try again.");
+    } finally {
+      setLoading(false);
+    }
   };
 
   return (
@@ -182,11 +192,10 @@ function LoginPage({ onJoin }) {
                 backgroundColor: "#0f172a",
                 color: "#e2e8f0",
               }}
-              onFocus={(e) => (e.target.style.borderColor = "#3b82f6")}
-              onBlur={(e) => (e.target.style.borderColor = "#475569")}
             />
             <button
               onClick={generateNewSessionId}
+              disabled={loading}
               style={{
                 padding: "12px 18px",
                 backgroundColor: "#475569",
@@ -195,11 +204,8 @@ function LoginPage({ onJoin }) {
                 borderRadius: "6px",
                 fontSize: "13px",
                 fontWeight: "600",
-                cursor: "pointer",
-                whiteSpace: "nowrap",
+                cursor: loading ? "not-allowed" : "pointer",
               }}
-              onMouseOver={(e) => (e.target.style.backgroundColor = "#64748b")}
-              onMouseOut={(e) => (e.target.style.backgroundColor = "#475569")}
             >
               Generate
             </button>
@@ -234,8 +240,6 @@ function LoginPage({ onJoin }) {
               backgroundColor: "#0f172a",
               color: "#e2e8f0",
             }}
-            onFocus={(e) => (e.target.style.borderColor = "#3b82f6")}
-            onBlur={(e) => (e.target.style.borderColor = "#475569")}
           />
         </div>
 
@@ -257,21 +261,20 @@ function LoginPage({ onJoin }) {
 
         <button
           onClick={handleJoinSession}
+          disabled={loading}
           style={{
             width: "100%",
             padding: "13px",
-            backgroundColor: "#3b82f6",
+            backgroundColor: loading ? "#64748b" : "#3b82f6",
             color: "white",
             border: "none",
             borderRadius: "6px",
             fontSize: "15px",
             fontWeight: "600",
-            cursor: "pointer",
+            cursor: loading ? "not-allowed" : "pointer",
           }}
-          onMouseOver={(e) => (e.target.style.backgroundColor = "#2563eb")}
-          onMouseOut={(e) => (e.target.style.backgroundColor = "#3b82f6")}
         >
-          Join Session
+          {loading ? "Joining..." : "Join Session"}
         </button>
 
         <div
@@ -1004,7 +1007,10 @@ export default function ServerlessFrontend() {
     }
   }, []);
 
-  const handleJoin = (newSessionId, newUsername) => {
+  const handleJoin = async (newSessionId, newUsername) => {
+    await joinProject(newSessionId, newUsername);
+
+    // Only runs on success
     setSessionId(newSessionId);
     setUsername(newUsername);
     setSessionIdInURL(newSessionId);
