@@ -1,10 +1,81 @@
-const { WebSocketServer } = require("ws")
-const { setupWSConnection } = require("y-websocket")
+const { WebSocketServer } = require("ws");
+const { setupWSConnection, getYDoc } = require("y-websocket/bin/utils");
+const Y = require("yjs");
+const { sendYjsUpdate } = require("./Versioning");
 
-const wss = new WebSocketServer({ port: 1234 })
+const wss = new WebSocketServer({ port: 1234 });
+const roomState = new Map(); // { roomId: { patchBuffer: [], snapshotTimeout: null }}
+USER = "not_used";
 
-wss.on("connection", (conn, req) => {
-  setupWSConnection(conn, req)
-})
+wss.on("connection", async (conn, req) => {
+  console.log("--- New Connection Detected ---");
 
-console.log("Yjs WebSocket server running on ws://localhost:1234")
+  setupWSConnection(conn, req);
+
+  const roomId = req.url.slice(1).split("?")[0];
+  console.log(`roomId: ${roomId}`);
+
+  if (roomState.has(roomId) && roomState.get(roomId).saveInterval) {
+    console.log(
+      `Room ${roomId} already has a tracker. Skipping listener attachment.`
+    );
+    return;
+  }
+
+  const doc = getYDoc(roomId);
+
+  // 1. IMMEDIATE FULL SNAPSHOT on connection
+  console.log(`Initial connection: Saving full snapshot for ${roomId}`);
+  const initialSnapshot = Y.encodeStateAsUpdate(doc);
+  await sendYjsUpdate(initialSnapshot, "snapshot", USER, roomId);
+
+  if (!doc.isObserved) {
+    doc.isObserved = true;
+
+    // Initialize state for this room
+    roomState.set(roomId, {
+      patchBuffer: [],
+      hasUnsavedChanges: false,
+      cycleCount: 0,
+      saveInterval: null,
+    });
+
+    const state = roomState.get(roomId);
+
+    // Track updates in the buffer
+    doc.on("update", (update) => {
+      state.patchBuffer.push(update);
+      state.hasUnsavedChanges = true;
+    });
+
+    // 2. FIXED INTERVAL LOGIC (Every 15 Seconds)
+    state.saveInterval = setInterval(async () => {
+      if (!state.hasUnsavedChanges) return;
+
+      state.cycleCount++;
+
+      // Every 4th cycle = 1 minute (15s * 4)
+      if (state.cycleCount >= 4) {
+        console.log(`1-minute interval: Saving full snapshot for ${roomId}`);
+        const fullState = Y.encodeStateAsUpdate(doc);
+        await sendYjsUpdate(fullState, "snapshot", USER, roomId);
+
+        // Reset both buffer and cycle
+        state.patchBuffer = [];
+        state.cycleCount = 0;
+      }
+      // Regular 15s Patch
+      else if (state.patchBuffer.length > 0) {
+        console.log(`15s interval: Saving patch for ${roomId}`);
+        const mergedUpdate = Y.mergeUpdates(state.patchBuffer);
+        await sendYjsUpdate(mergedUpdate, "patch", USER, roomId);
+
+        state.patchBuffer = [];
+      }
+
+      state.hasUnsavedChanges = false;
+    }, 15000); // 15,000ms = 15 seconds
+  }
+});
+
+console.log("Yjs WebSocket server running on ws://localhost:1234");
