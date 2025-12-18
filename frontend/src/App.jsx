@@ -26,6 +26,15 @@ function setSessionIdInURL(sessionId) {
   );
 }
 
+function getTabId() {
+  let tabId = sessionStorage.getItem("tabId");
+  if (!tabId) {
+    tabId = crypto.randomUUID();
+    sessionStorage.setItem("tabId", tabId);
+  }
+  return tabId;
+}
+
 // helper function to convert index to line/col
 function indexToLineCol(text, index) {
   const upTo = text.slice(0, index);
@@ -83,8 +92,8 @@ function getCaretCoordinates(textarea, index) {
 }
 
 // Login Component -----------------------------------------------------------
-function LoginPage({ onJoin }) {
-  const [sessionId, setSessionId] = useState("");
+function LoginPage({ onJoin, initialSessionId }) {
+  const [sessionId, setSessionId] = useState(initialSessionId || "");
   const [username, setUsername] = useState("");
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
@@ -383,6 +392,19 @@ function EditorPage({ sessionId, username }) {
       awareness.off("change", handleAwarenessChange);
     };
   }, [providerRef.current]);
+
+  // Clear awareness on tab close/refresh ----------------------------------
+  useEffect(() => {
+    const provider = providerRef.current;
+    if (!provider) return;
+
+    const handleUnload = () => {
+      provider.awareness.setLocalState(null);
+    };
+
+    window.addEventListener("beforeunload", handleUnload);
+    return () => window.removeEventListener("beforeunload", handleUnload);
+  }, []);
 
   // Sync Yjs text changes to local state ----------------------------------
   useEffect(() => {
@@ -995,62 +1017,30 @@ function EditorPage({ sessionId, username }) {
 
 // Main App Component
 export default function ServerlessFrontend() {
-  const [showLogin, setShowLogin] = useState(true);
-  const [sessionId, setSessionId] = useState(null);
+  const [sessionId, setSessionId] = useState(getSessionIdFromURL() || "");
   const [username, setUsername] = useState(null);
-  const [notFound, setNotFound] = useState(false);
-  const [checkingSession, setCheckingSession] = useState(true);
-
-  useEffect(() => {
-    const urlSessionId = getSessionIdFromURL();
-
-    async function bootstrap() {
-      if (!urlSessionId) {
-        setCheckingSession(false);
-        return;
-      }
-
-      try {
-        const exists = await validateSessionExists(urlSessionId);
-
-        if (!exists) {
-          setNotFound(true);
-          return;
-        }
-
-        // Valid session
-        setSessionId(urlSessionId);
-        setShowLogin(false);
-      } catch (err) {
-        console.error(err);
-        setNotFound(true);
-      } finally {
-        setCheckingSession(false);
-      }
-    }
-
-    bootstrap();
-  }, []);
 
   const handleJoin = async (newSessionId, newUsername) => {
     await joinProject(newSessionId, newUsername);
 
     setSessionId(newSessionId);
     setUsername(newUsername);
+
+    // Persist username for this session
+    localStorage.setItem(`username:${newSessionId}`, newUsername);
+
+    // Update URL with session
     setSessionIdInURL(newSessionId);
-    setShowLogin(false);
   };
 
-  if (checkingSession) {
-    return null; // or a spinner
-  }
-
-  if (notFound) {
-    return <NotFoundPage />;
-  }
-
-  if (showLogin) {
-    return <LoginPage onJoin={handleJoin} />;
+  // If username is set, show EditorPage, else show LoginPage
+  if (!username) {
+    return (
+      <LoginPage
+        onJoin={handleJoin}
+        initialSessionId={sessionId} // Pass prefilled session ID
+      />
+    );
   }
 
   return <EditorPage sessionId={sessionId} username={username} />;
