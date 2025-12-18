@@ -26,6 +26,55 @@ function indexToLineCol(text, index) {
   return { line: lines.length, col: lines[lines.length - 1].length + 1 }
 }
 
+function getCaretCoordinates(textarea, index) {
+  const div = document.createElement("div")
+  const style = window.getComputedStyle(textarea)
+
+  div.style.position = "absolute"
+  div.style.visibility = "hidden"
+  div.style.whiteSpace = "pre-wrap"
+  div.style.wordWrap = "break-word"
+  div.style.overflow = "hidden"
+
+  // Mirror textarea styles
+  div.style.fontFamily = style.fontFamily
+  div.style.fontSize = style.fontSize
+  div.style.fontWeight = style.fontWeight
+  div.style.fontStyle = style.fontStyle
+  div.style.letterSpacing = style.letterSpacing
+  div.style.lineHeight = style.lineHeight
+  div.style.tabSize = style.tabSize
+
+  // Mirror box model
+  div.style.padding = style.padding
+  div.style.border = style.border
+  div.style.boxSizing = style.boxSizing
+  div.style.width = textarea.clientWidth + "px"
+
+  // Put text up to caret
+  const before = textarea.value.slice(0, index)
+  const after = textarea.value.slice(index) || " "
+
+  // If caret is at end of a line, add a zero-width char so span has a position
+  div.textContent = before.endsWith("\n") ? before + "\u200b" : before
+
+  const span = document.createElement("span")
+  span.textContent = after[0] || " "
+  div.appendChild(span)
+
+  document.body.appendChild(div)
+
+  const spanRect = span.getBoundingClientRect()
+  const divRect = div.getBoundingClientRect()
+
+  document.body.removeChild(div)
+
+  return {
+    left: spanRect.left - divRect.left,
+    top: spanRect.top - divRect.top,
+  }
+}
+
 // Login Component -----------------------------------------------------------
 function LoginPage({ onJoin }) {
   const [sessionId, setSessionId] = useState("")
@@ -278,7 +327,7 @@ function EditorPage({ sessionId, username }) {
   // Handle presence awareness updates ---------------------------------------------------
   useEffect(() => {
     if (!providerRef.current) return
-    
+
     // const provider = providerRef.current
     // if (!provider) return
 
@@ -342,7 +391,10 @@ function EditorPage({ sessionId, username }) {
   // Handle Run and Save actions---------------------------
   const handleRun = async () => {
     setOutput("Running...\n")
-
+    console.log("Execute payload:", {
+      sessionId,
+      code,
+    })
     try {
       const response = await fetch("https://ruv7giewq2.execute-api.us-east-1.amazonaws.com/dev/execute", {
         method: "POST",
@@ -402,6 +454,20 @@ function EditorPage({ sessionId, username }) {
     })
   }
 
+  // // Calculate textarea border offsets for cursor positioning
+  // const ta = textareaRef.current
+  // const cs = window.getComputedStyle(ta)
+
+  // const borderLeft = parseFloat(cs.borderLeftWidth) || 0
+  // const borderTop = parseFloat(cs.borderTopWidth) || 0
+
+  // const x = left - ta.scrollLeft + borderLeft
+  // const y = top - ta.scrollTop + borderTop
+
+  // Filter out local user from remote cursors
+  const remoteCursors = presenceUsers.filter(
+    (u) => u.user?.name && u.user.name !== username && u.cursor
+  )
 
   return (
     <div style={{ minHeight: '100vh', margin: 0, padding: '8px', backgroundColor: '#f3f4f6', boxSizing: 'border-box', width: '100vw' }}>
@@ -422,22 +488,29 @@ function EditorPage({ sessionId, username }) {
             borderRadius: "8px",
             fontSize: "14px",
           }}>
-            <span style={{ fontWeight: "600", color: "#374151" }}>Share link</span>
-            <code style={{
-              flex: 1,
-              backgroundColor: "#111827",
-              color: "#e5e7eb",
-              padding: "6px 10px",
-              borderRadius: "6px",
-              fontSize: "13px",
-              overflow: "hidden",
-              textOverflow: "ellipsis",
-              whiteSpace: "nowrap",
-            }} title={window.location.href}>
-              {window.location.href}
+            <span style={{ fontWeight: "600", color: "#374151" }}>
+              Share Session ID
+            </span>
+
+            <code
+              style={{
+                flex: 1,
+                backgroundColor: "#111827",
+                color: "#e5e7eb",
+                padding: "6px 10px",
+                borderRadius: "6px",
+                fontSize: "13px",
+                overflow: "hidden",
+                textOverflow: "ellipsis",
+                whiteSpace: "nowrap",
+                fontFamily: "monospace",
+              }}
+              title={sessionId}
+            >
+              {sessionId}
             </code>
             <button
-              onClick={() => navigator.clipboard.writeText(window.location.href)}
+              onClick={() => navigator.clipboard.writeText(sessionId)}
               style={{
                 padding: "6px 10px",
                 backgroundColor: "#2563eb",
@@ -445,13 +518,28 @@ function EditorPage({ sessionId, username }) {
                 border: "none",
                 borderRadius: "6px",
                 cursor: "pointer",
-                fontSize: "13px",
-                fontWeight: "600",
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "center",
               }}
-              onMouseOver={(e) => e.target.style.backgroundColor = "#1d4ed8"}
-              onMouseOut={(e) => e.target.style.backgroundColor = "#2563eb"}
+              onMouseOver={(e) => (e.currentTarget.style.backgroundColor = "#1d4ed8")}
+              onMouseOut={(e) => (e.currentTarget.style.backgroundColor = "#2563eb")}
+              title="Copy session ID"
             >
-              Copy
+              <svg
+                xmlns="http://www.w3.org/2000/svg"
+                width="16"
+                height="16"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              >
+                <rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect>
+                <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path>
+              </svg>
             </button>
           </div>
 
@@ -515,6 +603,67 @@ function EditorPage({ sessionId, username }) {
                 fontFamily: 'monospace'
               }}
             />
+
+            {/* Remote cursor overlay */}
+            <div
+              style={{
+                position: "absolute",
+                inset: 0,
+                pointerEvents: "none",
+              }}
+            >
+              {textareaRef.current &&
+                remoteCursors.map((u) => {
+                  const ta = textareaRef.current
+                  const { left, top } = getCaretCoordinates(ta, u.cursor.head)
+
+                  const cs = window.getComputedStyle(ta)
+                  const borderLeft = parseFloat(cs.borderLeftWidth) || 0
+                  const borderTop = parseFloat(cs.borderTopWidth) || 0
+
+                  const x = left - ta.scrollLeft + borderLeft
+                  const y = top - ta.scrollTop + borderTop
+
+                  return (
+                    <div
+                      key={u.clientId}
+                      style={{
+                        position: "absolute",
+                        left: x,
+                        top: y,
+                      }}
+                    >
+                      {/* caret */}
+                      <div
+                        style={{
+                          width: 2,
+                          height: 18,
+                          backgroundColor: u.user.color,
+                          borderRadius: 2,
+                        }}
+                      />
+
+                      {/* name tag */}
+                      <div
+                        style={{
+                          marginTop: 2,
+                          padding: "2px 6px",
+                          backgroundColor: u.user.color,
+                          color: "white",
+                          fontSize: 11,
+                          borderRadius: 999,
+                          fontWeight: 600,
+                          whiteSpace: "nowrap",
+                        }}
+                      >
+                        {u.user.name}
+                      </div>
+                    </div>
+                  )
+                })}
+            </div>
+
+
             <div style={{
               position: 'absolute',
               top: '8px',
