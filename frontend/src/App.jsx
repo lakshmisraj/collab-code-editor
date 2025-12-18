@@ -1,237 +1,256 @@
-import * as Y from "yjs"
-import { WebsocketProvider } from "y-websocket"
-import { useState, useEffect, useRef } from "react"
+import * as Y from "yjs";
+import { WebsocketProvider } from "y-websocket";
+import { useState, useEffect, useRef } from "react";
+import { getHistory } from "./Versioning";
+import {
+  generateFiveCharId,
+  reconstructDocumentStates,
+} from "./VersioningHelpers";
 
 // session id helper functions -----------------
 
 function getSessionIdFromURL() {
-  const params = new URLSearchParams(window.location.search)
-  return params.get("session")
+  const params = new URLSearchParams(window.location.search);
+  return params.get("session");
 }
 
 function setSessionIdInURL(sessionId) {
-  const params = new URLSearchParams(window.location.search)
-  params.set("session", sessionId)
+  const params = new URLSearchParams(window.location.search);
+  params.set("session", sessionId);
   window.history.replaceState(
     {},
     "",
     `${window.location.pathname}?${params.toString()}`
-  )
+  );
 }
 
 // helper function to convert index to line/col
 function indexToLineCol(text, index) {
-  const upTo = text.slice(0, index)
-  const lines = upTo.split("\n")
-  return { line: lines.length, col: lines[lines.length - 1].length + 1 }
+  const upTo = text.slice(0, index);
+  const lines = upTo.split("\n");
+  return { line: lines.length, col: lines[lines.length - 1].length + 1 };
 }
 
 function getCaretCoordinates(textarea, index) {
-  const div = document.createElement("div")
-  const style = window.getComputedStyle(textarea)
+  const div = document.createElement("div");
+  const style = window.getComputedStyle(textarea);
 
-  div.style.position = "absolute"
-  div.style.visibility = "hidden"
-  div.style.whiteSpace = "pre-wrap"
-  div.style.wordWrap = "break-word"
-  div.style.overflow = "hidden"
+  div.style.position = "absolute";
+  div.style.visibility = "hidden";
+  div.style.whiteSpace = "pre-wrap";
+  div.style.wordWrap = "break-word";
+  div.style.overflow = "hidden";
 
   // Mirror textarea styles
-  div.style.fontFamily = style.fontFamily
-  div.style.fontSize = style.fontSize
-  div.style.fontWeight = style.fontWeight
-  div.style.fontStyle = style.fontStyle
-  div.style.letterSpacing = style.letterSpacing
-  div.style.lineHeight = style.lineHeight
-  div.style.tabSize = style.tabSize
+  div.style.fontFamily = style.fontFamily;
+  div.style.fontSize = style.fontSize;
+  div.style.fontWeight = style.fontWeight;
+  div.style.fontStyle = style.fontStyle;
+  div.style.letterSpacing = style.letterSpacing;
+  div.style.lineHeight = style.lineHeight;
+  div.style.tabSize = style.tabSize;
 
   // Mirror box model
-  div.style.padding = style.padding
-  div.style.border = style.border
-  div.style.boxSizing = style.boxSizing
-  div.style.width = textarea.clientWidth + "px"
+  div.style.padding = style.padding;
+  div.style.border = style.border;
+  div.style.boxSizing = style.boxSizing;
+  div.style.width = textarea.clientWidth + "px";
 
   // Put text up to caret
-  const before = textarea.value.slice(0, index)
-  const after = textarea.value.slice(index) || " "
+  const before = textarea.value.slice(0, index);
+  const after = textarea.value.slice(index) || " ";
 
   // If caret is at end of a line, add a zero-width char so span has a position
-  div.textContent = before.endsWith("\n") ? before + "\u200b" : before
+  div.textContent = before.endsWith("\n") ? before + "\u200b" : before;
 
-  const span = document.createElement("span")
-  span.textContent = after[0] || " "
-  div.appendChild(span)
+  const span = document.createElement("span");
+  span.textContent = after[0] || " ";
+  div.appendChild(span);
 
-  document.body.appendChild(div)
+  document.body.appendChild(div);
 
-  const spanRect = span.getBoundingClientRect()
-  const divRect = div.getBoundingClientRect()
+  const spanRect = span.getBoundingClientRect();
+  const divRect = div.getBoundingClientRect();
 
-  document.body.removeChild(div)
+  document.body.removeChild(div);
 
   return {
     left: spanRect.left - divRect.left,
     top: spanRect.top - divRect.top,
-  }
+  };
 }
 
 // Login Component -----------------------------------------------------------
 function LoginPage({ onJoin }) {
-  const [sessionId, setSessionId] = useState("")
-  const [username, setUsername] = useState("")
-  const [error, setError] = useState("")
+  const [sessionId, setSessionId] = useState("");
+  const [username, setUsername] = useState("");
+  const [error, setError] = useState("");
 
   const generateNewSessionId = () => {
-    const randomId = Math.random().toString(36).substring(2, 10)
-    setSessionId(randomId)
-  }
+    const randomId = Math.random().toString(36).substring(2, 10);
+    setSessionId(randomId);
+  };
 
   const handleJoinSession = () => {
-    setError("")
+    setError("");
 
     if (!sessionId.trim()) {
-      setError("Please enter or generate a Session ID")
-      return
+      setError("Please enter or generate a Session ID");
+      return;
     }
 
     if (!username.trim()) {
-      setError("Please enter your username")
-      return
+      setError("Please enter your username");
+      return;
     }
 
-    onJoin(sessionId, username)
-  }
+    onJoin(sessionId, username);
+  };
 
   return (
-    <div style={{
-      position: 'fixed',
-      top: 0,
-      left: 0,
-      right: 0,
-      bottom: 0,
-      display: 'flex',
-      alignItems: 'center',
-      justifyContent: 'center',
-      backgroundColor: '#ffffff'
-    }}>
-      <div style={{
-        backgroundColor: '#1e293b',
-        borderRadius: '12px',
-        boxShadow: '0 8px 32px rgba(0,0,0,0.4)',
-        padding: '48px',
-        width: '100%',
-        maxWidth: '440px',
-        border: '1px solid #334155'
-      }}>
-        <div style={{ textAlign: 'center', marginBottom: '40px' }}>
-          <h1 style={{
-            fontSize: '28px',
-            fontWeight: '700',
-            margin: '0 0 8px 0',
-            color: '#f1f5f9'
-          }}>
+    <div
+      style={{
+        position: "fixed",
+        top: 0,
+        left: 0,
+        right: 0,
+        bottom: 0,
+        display: "flex",
+        alignItems: "center",
+        justifyContent: "center",
+        backgroundColor: "#ffffff",
+      }}
+    >
+      <div
+        style={{
+          backgroundColor: "#1e293b",
+          borderRadius: "12px",
+          boxShadow: "0 8px 32px rgba(0,0,0,0.4)",
+          padding: "48px",
+          width: "100%",
+          maxWidth: "440px",
+          border: "1px solid #334155",
+        }}
+      >
+        <div style={{ textAlign: "center", marginBottom: "40px" }}>
+          <h1
+            style={{
+              fontSize: "28px",
+              fontWeight: "700",
+              margin: "0 0 8px 0",
+              color: "#f1f5f9",
+            }}
+          >
             Code Editor
           </h1>
-          <p style={{
-            fontSize: '14px',
-            margin: 0,
-            color: '#94a3b8'
-          }}>
+          <p
+            style={{
+              fontSize: "14px",
+              margin: 0,
+              color: "#94a3b8",
+            }}
+          >
             Collaborate in real-time
           </p>
         </div>
 
-        <div style={{ marginBottom: '20px' }}>
-          <label style={{
-            display: 'block',
-            fontSize: '13px',
-            fontWeight: '600',
-            color: '#cbd5e1',
-            marginBottom: '8px'
-          }}>
+        <div style={{ marginBottom: "20px" }}>
+          <label
+            style={{
+              display: "block",
+              fontSize: "13px",
+              fontWeight: "600",
+              color: "#cbd5e1",
+              marginBottom: "8px",
+            }}
+          >
             Session ID
           </label>
-          <div style={{ display: 'flex', gap: '8px' }}>
+          <div style={{ display: "flex", gap: "8px" }}>
             <input
-              type="text"
+              type='text'
               value={sessionId}
               onChange={(e) => setSessionId(e.target.value)}
-              placeholder="Enter Session ID"
+              placeholder='Enter Session ID'
               style={{
                 flex: 1,
-                padding: '12px 14px',
-                border: '1px solid #475569',
-                borderRadius: '6px',
-                fontSize: '14px',
-                outline: 'none',
-                backgroundColor: '#0f172a',
-                color: '#e2e8f0'
+                padding: "12px 14px",
+                border: "1px solid #475569",
+                borderRadius: "6px",
+                fontSize: "14px",
+                outline: "none",
+                backgroundColor: "#0f172a",
+                color: "#e2e8f0",
               }}
-              onFocus={(e) => e.target.style.borderColor = '#3b82f6'}
-              onBlur={(e) => e.target.style.borderColor = '#475569'}
+              onFocus={(e) => (e.target.style.borderColor = "#3b82f6")}
+              onBlur={(e) => (e.target.style.borderColor = "#475569")}
             />
             <button
               onClick={generateNewSessionId}
               style={{
-                padding: '12px 18px',
-                backgroundColor: '#475569',
-                color: '#e2e8f0',
-                border: 'none',
-                borderRadius: '6px',
-                fontSize: '13px',
-                fontWeight: '600',
-                cursor: 'pointer',
-                whiteSpace: 'nowrap'
+                padding: "12px 18px",
+                backgroundColor: "#475569",
+                color: "#e2e8f0",
+                border: "none",
+                borderRadius: "6px",
+                fontSize: "13px",
+                fontWeight: "600",
+                cursor: "pointer",
+                whiteSpace: "nowrap",
               }}
-              onMouseOver={(e) => e.target.style.backgroundColor = '#64748b'}
-              onMouseOut={(e) => e.target.style.backgroundColor = '#475569'}
+              onMouseOver={(e) => (e.target.style.backgroundColor = "#64748b")}
+              onMouseOut={(e) => (e.target.style.backgroundColor = "#475569")}
             >
               Generate
             </button>
           </div>
         </div>
 
-        <div style={{ marginBottom: '28px' }}>
-          <label style={{
-            display: 'block',
-            fontSize: '13px',
-            fontWeight: '600',
-            color: '#cbd5e1',
-            marginBottom: '8px'
-          }}>
+        <div style={{ marginBottom: "28px" }}>
+          <label
+            style={{
+              display: "block",
+              fontSize: "13px",
+              fontWeight: "600",
+              color: "#cbd5e1",
+              marginBottom: "8px",
+            }}
+          >
             Username
           </label>
           <input
-            type="text"
+            type='text'
             value={username}
             onChange={(e) => setUsername(e.target.value)}
-            placeholder="Enter your username"
+            placeholder='Enter your username'
             style={{
-              width: '100%',
-              padding: '12px 14px',
-              border: '1px solid #475569',
-              borderRadius: '6px',
-              fontSize: '14px',
-              outline: 'none',
-              boxSizing: 'border-box',
-              backgroundColor: '#0f172a',
-              color: '#e2e8f0'
+              width: "100%",
+              padding: "12px 14px",
+              border: "1px solid #475569",
+              borderRadius: "6px",
+              fontSize: "14px",
+              outline: "none",
+              boxSizing: "border-box",
+              backgroundColor: "#0f172a",
+              color: "#e2e8f0",
             }}
-            onFocus={(e) => e.target.style.borderColor = '#3b82f6'}
-            onBlur={(e) => e.target.style.borderColor = '#475569'}
+            onFocus={(e) => (e.target.style.borderColor = "#3b82f6")}
+            onBlur={(e) => (e.target.style.borderColor = "#475569")}
           />
         </div>
 
         {error && (
-          <div style={{
-            padding: '12px 14px',
-            backgroundColor: '#450a0a',
-            border: '1px solid #7f1d1d',
-            borderRadius: '6px',
-            color: '#fca5a5',
-            fontSize: '13px',
-            marginBottom: '20px'
-          }}>
+          <div
+            style={{
+              padding: "12px 14px",
+              backgroundColor: "#450a0a",
+              border: "1px solid #7f1d1d",
+              borderRadius: "6px",
+              color: "#fca5a5",
+              fontSize: "13px",
+              marginBottom: "20px",
+            }}
+          >
             {error}
           </div>
         )}
@@ -239,66 +258,71 @@ function LoginPage({ onJoin }) {
         <button
           onClick={handleJoinSession}
           style={{
-            width: '100%',
-            padding: '13px',
-            backgroundColor: '#3b82f6',
-            color: 'white',
-            border: 'none',
-            borderRadius: '6px',
-            fontSize: '15px',
-            fontWeight: '600',
-            cursor: 'pointer'
+            width: "100%",
+            padding: "13px",
+            backgroundColor: "#3b82f6",
+            color: "white",
+            border: "none",
+            borderRadius: "6px",
+            fontSize: "15px",
+            fontWeight: "600",
+            cursor: "pointer",
           }}
-          onMouseOver={(e) => e.target.style.backgroundColor = '#2563eb'}
-          onMouseOut={(e) => e.target.style.backgroundColor = '#3b82f6'}
+          onMouseOver={(e) => (e.target.style.backgroundColor = "#2563eb")}
+          onMouseOut={(e) => (e.target.style.backgroundColor = "#3b82f6")}
         >
           Join Session
         </button>
 
-        <div style={{
-          marginTop: '28px',
-          padding: '14px',
-          backgroundColor: '#0f172a',
-          borderRadius: '6px',
-          fontSize: '12px',
-          color: '#94a3b8',
-          textAlign: 'center',
-          border: '1px solid #334155'
-        }}>
+        <div
+          style={{
+            marginTop: "28px",
+            padding: "14px",
+            backgroundColor: "#0f172a",
+            borderRadius: "6px",
+            fontSize: "12px",
+            color: "#94a3b8",
+            textAlign: "center",
+            border: "1px solid #334155",
+          }}
+        >
           Share the Session ID with others to collaborate
         </div>
       </div>
     </div>
-  )
+  );
 }
 
 // Main Editor Component ---------------------------------------------------
 function EditorPage({ sessionId, username }) {
-  const [code, setCode] = useState("// Write your function or request here\n\n")
-  const [output, setOutput] = useState("")
-  const [versions, setVersions] = useState([])
-  const [title, setTitle] = useState("Untitled Version")
-  const [presenceUsers, setPresenceUsers] = useState([])
+  const [code, setCode] = useState(
+    "// Write your function or request here\n\n"
+  );
+  const [output, setOutput] = useState("");
+  const [versions, setVersions] = useState([]);
+  const [title, setTitle] = useState("Untitled Version");
+  const [presenceUsers, setPresenceUsers] = useState([]);
+  const [isRefreshing, setIsRefreshing] = useState(false);
 
-  const ydocRef = useRef(null)
-  const ytextRef = useRef(null)
-  const providerRef = useRef(null)
-  const textareaRef = useRef(null)
+  const ydocRef = useRef(null);
+  const ytextRef = useRef(null);
+  const providerRef = useRef(null);
+  const textareaRef = useRef(null);
 
   // Initialize Yjs and WebSocket provider----------------------------------
   useEffect(() => {
-    console.log("-----Initializing Yjs")
+    console.log("-----Initializing Yjs");
 
-    if (!sessionId) return
+    if (!sessionId) return;
 
-    const ydoc = new Y.Doc()
+    const ydoc = new Y.Doc();
     const provider = new WebsocketProvider(
       "ws://localhost:1234", // local collab server for now
       sessionId,
       ydoc
-    )
+    );
 
-    const ytext = ydoc.getText("code")
+    const ytext = ydoc.getText("code");
 
     // Set a random user name and color for awareness
     if (username) {
@@ -307,34 +331,34 @@ function EditorPage({ sessionId, username }) {
           name: username,
           color: "#" + Math.floor(Math.random() * 16777215).toString(16),
         },
-      })
+      });
     }
 
-    console.log("----- Yjs doc created:", ydoc)
-    console.log("----- Yjs text created:", ytext)
+    console.log("----- Yjs doc created:", ydoc);
+    console.log("----- Yjs text created:", ytext);
 
-    ydocRef.current = ydoc
-    ytextRef.current = ytext
-    providerRef.current = provider
+    ydocRef.current = ydoc;
+    ytextRef.current = ytext;
+    providerRef.current = provider;
 
     return () => {
-      console.log("----- Cleaning up Yjs")
-      provider.destroy()
-      ydoc.destroy()
-    }
-  }, [sessionId])
+      console.log("----- Cleaning up Yjs");
+      provider.destroy();
+      ydoc.destroy();
+    };
+  }, [sessionId]);
 
   // Handle presence awareness updates ---------------------------------------------------
   useEffect(() => {
-    if (!providerRef.current) return
+    if (!providerRef.current) return;
 
     // const provider = providerRef.current
     // if (!provider) return
 
-    const awareness = providerRef.current.awareness
+    const awareness = providerRef.current.awareness;
 
     const handleAwarenessChange = () => {
-      const states = Array.from(awareness.getStates().entries())
+      const states = Array.from(awareness.getStates().entries());
 
       // Extract user objects only
       const users = states
@@ -343,106 +367,108 @@ function EditorPage({ sessionId, username }) {
           user: state.user,
           cursor: state.cursor,
         }))
-        .filter((x) => x.user)
+        .filter((x) => x.user);
 
-      setPresenceUsers(users)
-    }
+      setPresenceUsers(users);
+    };
 
-    awareness.on("change", handleAwarenessChange)
-    handleAwarenessChange()
+    awareness.on("change", handleAwarenessChange);
+    handleAwarenessChange();
 
     return () => {
-      awareness.off("change", handleAwarenessChange)
-    }
-  }, [providerRef.current])
+      awareness.off("change", handleAwarenessChange);
+    };
+  }, [providerRef.current]);
 
   // Sync Yjs text changes to local state ----------------------------------
   useEffect(() => {
-    if (!sessionId || !ytextRef.current) return
+    if (!sessionId || !ytextRef.current) return;
 
-    const ytext = ytextRef.current
+    const ytext = ytextRef.current;
 
     const updateCode = () => {
-      setCode(ytext.toString())
-    }
+      setCode(ytext.toString());
+    };
 
     // Initial sync
-    setCode(ytext.toString())
-    ytext.observe(updateCode)
+    setCode(ytext.toString());
+    ytext.observe(updateCode);
 
     return () => {
-      ytext.unobserve(updateCode)
-    }
-  }, [sessionId])
+      ytext.unobserve(updateCode);
+    };
+  }, [sessionId]);
 
   // Handle local code edits--------------------------------
   const handleChange = (e) => {
-    const newValue = e.target.value
-    console.log("Local edit length:", newValue.length)
-    const ytext = ytextRef.current
-    if (!ytext) return
+    const newValue = e.target.value;
+    console.log("Local edit length:", newValue.length);
+    const ytext = ytextRef.current;
+    if (!ytext) return;
 
     ytext.doc.transact(() => {
-      ytext.delete(0, ytext.length)
-      ytext.insert(0, newValue)
-    })
-  }
+      ytext.delete(0, ytext.length);
+      ytext.insert(0, newValue);
+    });
+  };
 
   // Handle Run and Save actions---------------------------
   const handleRun = async () => {
-    setOutput("Running...\n")
+    setOutput("Running...\n");
     console.log("Execute payload:", {
       sessionId,
       code,
-    })
+    });
     try {
-      const response = await fetch("https://ruv7giewq2.execute-api.us-east-1.amazonaws.com/dev/execute", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ input: code })
-      })
+      const response = await fetch(
+        "https://ruv7giewq2.execute-api.us-east-1.amazonaws.com/dev/execute",
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ input: code }),
+        }
+      );
 
-      const data = await response.json()
+      const data = await response.json();
 
       if (data.stdout) {
-        setOutput(data.stdout)
+        setOutput(data.stdout);
       } else if (data.stderr) {
-        setOutput("Error: " + data.stderr)
+        setOutput("Error: " + data.stderr);
       } else {
-        setOutput("No output")
+        setOutput("No output");
       }
-
     } catch (error) {
-      setOutput("Error: " + error.message)
+      setOutput("Error: " + error.message);
     }
-  }
+  };
 
   const handleSave = () => {
     const newVersion = {
       id: Date.now(),
       title,
       code,
-      timestamp: new Date().toLocaleString()
-    }
+      timestamp: new Date().toLocaleString(),
+    };
 
-    setVersions([newVersion, ...versions])
-    setTitle("Untitled Version")
-  }
+    setVersions([newVersion, ...versions]);
+    setTitle("Untitled Version");
+  };
 
   // Load version from history---------------------------
   const loadVersion = (version) => {
-    setCode(version.code)
-    setTitle(version.title)
-  }
+    setCode(version.code);
+    setTitle(version.title);
+  };
 
   const updateCursorAwareness = () => {
-    const provider = providerRef.current
-    const el = textareaRef.current
-    if (!provider || !el) return
+    const provider = providerRef.current;
+    const el = textareaRef.current;
+    if (!provider || !el) return;
 
-    const anchor = el.selectionStart ?? 0
-    const head = el.selectionEnd ?? anchor
-    const { line, col } = indexToLineCol(el.value, head)
+    const anchor = el.selectionStart ?? 0;
+    const head = el.selectionEnd ?? anchor;
+    const { line, col } = indexToLineCol(el.value, head);
 
     provider.awareness.setLocalStateField("cursor", {
       anchor,
@@ -451,8 +477,8 @@ function EditorPage({ sessionId, username }) {
       col,
       // keep a timestamp to show “active” users
       ts: Date.now(),
-    })
-  }
+    });
+  };
 
   // // Calculate textarea border offsets for cursor positioning
   // const ta = textareaRef.current
@@ -467,27 +493,87 @@ function EditorPage({ sessionId, username }) {
   // Filter out local user from remote cursors
   const remoteCursors = presenceUsers.filter(
     (u) => u.user?.name && u.user.name !== username && u.cursor
-  )
+  );
+
+  const handleVersionHistory = async () => {
+    const { snapshots, patches } = await getHistory(username, sessionId);
+    const decodedHistory = reconstructDocumentStates(snapshots, patches);
+    const versionList = [];
+    const timestampSet = new Set();
+
+    for (let i = 0; i < decodedHistory.length; i++) {
+      if (!timestampSet.has(decodedHistory[i].timestamp)) {
+        timestampSet.add(decodedHistory[i].timestamp);
+        const newVersion = {
+          id: `${decodedHistory[i].timestamp}_${generateFiveCharId()}`,
+          title: decodedHistory[i].timestamp,
+          code: decodedHistory[i].data,
+          timestamp: new Date(decodedHistory[i].timestamp).toLocaleString(),
+        };
+        versionList.push(newVersion);
+      }
+    }
+    versionList.sort((a, b) => b.title > a.title);
+    setVersions(versionList);
+  };
+
+  const onRefreshClick = async () => {
+    setIsRefreshing(true);
+
+    // Trigger your existing function
+    await handleVersionHistory();
+
+    // Remove the animation class after it completes (600ms matches the CSS)
+    setTimeout(() => setIsRefreshing(false), 600);
+  };
 
   return (
-    <div style={{ minHeight: '100vh', margin: 0, padding: '8px', backgroundColor: '#f3f4f6', boxSizing: 'border-box', width: '100vw' }}>
-      <div style={{ display: 'grid', gridTemplateColumns: '60% 40%', gap: '16px' }}>
-        <div style={{ backgroundColor: 'white', borderRadius: '12px', boxShadow: '0 4px 6px rgba(0,0,0,0.1)', padding: '24px', border: '2px solid #e5e7eb' }}>
-          <h2 style={{ fontSize: '24px', fontWeight: 'bold', marginBottom: '16px', color: '#1f2937' }}>
+    <div
+      style={{
+        minHeight: "100vh",
+        margin: 0,
+        padding: "8px",
+        backgroundColor: "#f3f4f6",
+        boxSizing: "border-box",
+        width: "100vw",
+      }}
+    >
+      <div
+        style={{ display: "grid", gridTemplateColumns: "60% 40%", gap: "16px" }}
+      >
+        <div
+          style={{
+            backgroundColor: "white",
+            borderRadius: "12px",
+            boxShadow: "0 4px 6px rgba(0,0,0,0.1)",
+            padding: "24px",
+            border: "2px solid #e5e7eb",
+          }}
+        >
+          <h2
+            style={{
+              fontSize: "24px",
+              fontWeight: "bold",
+              marginBottom: "16px",
+              color: "#1f2937",
+            }}
+          >
             Code Editor
           </h2>
 
-          <div style={{
-            display: "flex",
-            alignItems: "center",
-            gap: "12px",
-            padding: "10px 14px",
-            marginBottom: "16px",
-            backgroundColor: "#f9fafb",
-            border: "1px solid #e5e7eb",
-            borderRadius: "8px",
-            fontSize: "14px",
-          }}>
+          <div
+            style={{
+              display: "flex",
+              alignItems: "center",
+              gap: "12px",
+              padding: "10px 14px",
+              marginBottom: "16px",
+              backgroundColor: "#f9fafb",
+              border: "1px solid #e5e7eb",
+              borderRadius: "8px",
+              fontSize: "14px",
+            }}
+          >
             <span style={{ fontWeight: "600", color: "#374151" }}>
               Share Session ID
             </span>
@@ -522,29 +608,44 @@ function EditorPage({ sessionId, username }) {
                 alignItems: "center",
                 justifyContent: "center",
               }}
-              onMouseOver={(e) => (e.currentTarget.style.backgroundColor = "#1d4ed8")}
-              onMouseOut={(e) => (e.currentTarget.style.backgroundColor = "#2563eb")}
-              title="Copy session ID"
+              onMouseOver={(e) =>
+                (e.currentTarget.style.backgroundColor = "#1d4ed8")
+              }
+              onMouseOut={(e) =>
+                (e.currentTarget.style.backgroundColor = "#2563eb")
+              }
+              title='Copy session ID'
             >
               <svg
-                xmlns="http://www.w3.org/2000/svg"
-                width="16"
-                height="16"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="2"
-                strokeLinecap="round"
-                strokeLinejoin="round"
+                xmlns='http://www.w3.org/2000/svg'
+                width='16'
+                height='16'
+                viewBox='0 0 24 24'
+                fill='none'
+                stroke='currentColor'
+                strokeWidth='2'
+                strokeLinecap='round'
+                strokeLinejoin='round'
               >
-                <rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect>
-                <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path>
+                <rect x='9' y='9' width='13' height='13' rx='2' ry='2'></rect>
+                <path d='M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1'></path>
               </svg>
             </button>
           </div>
 
-          <div style={{ display: "flex", alignItems: "center", gap: "8px", marginBottom: "12px" }}>
-            <span style={{ fontSize: "14px", fontWeight: 600, color: "#374151" }}>In this session</span>
+          <div
+            style={{
+              display: "flex",
+              alignItems: "center",
+              gap: "8px",
+              marginBottom: "12px",
+            }}
+          >
+            <span
+              style={{ fontSize: "14px", fontWeight: 600, color: "#374151" }}
+            >
+              In this session
+            </span>
 
             <div style={{ display: "flex", alignItems: "right", gap: "6px" }}>
               {presenceUsers.map(({ clientId, user }) => (
@@ -573,34 +674,34 @@ function EditorPage({ sessionId, username }) {
             </div>
           </div>
 
-          <div style={{ position: 'relative', marginBottom: '16px' }}>
+          <div style={{ position: "relative", marginBottom: "16px" }}>
             <textarea
               ref={textareaRef}
               value={code}
               onChange={(e) => {
-                handleChange(e)
+                handleChange(e);
                 // selection might move as you type
-                requestAnimationFrame(updateCursorAwareness)
+                requestAnimationFrame(updateCursorAwareness);
               }}
               onSelect={() => requestAnimationFrame(updateCursorAwareness)}
               onKeyUp={() => requestAnimationFrame(updateCursorAwareness)}
               onMouseUp={() => requestAnimationFrame(updateCursorAwareness)}
-              className="font-mono text-sm"
-              placeholder="Write your code here..."
-              spellCheck="false"
+              className='font-mono text-sm'
+              placeholder='Write your code here...'
+              spellCheck='false'
               style={{
-                width: '95%',
-                height: '500px',
-                padding: '16px',
+                width: "95%",
+                height: "500px",
+                padding: "16px",
                 tabSize: 2,
-                lineHeight: '1.5',
-                backgroundColor: '#1a1a1a',
-                color: '#e0e0e0',
-                border: '2px solid #404040',
-                borderRadius: '8px',
-                resize: 'none',
-                outline: 'none',
-                fontFamily: 'monospace'
+                lineHeight: "1.5",
+                backgroundColor: "#1a1a1a",
+                color: "#e0e0e0",
+                border: "2px solid #404040",
+                borderRadius: "8px",
+                resize: "none",
+                outline: "none",
+                fontFamily: "monospace",
               }}
             />
 
@@ -614,15 +715,15 @@ function EditorPage({ sessionId, username }) {
             >
               {textareaRef.current &&
                 remoteCursors.map((u) => {
-                  const ta = textareaRef.current
-                  const { left, top } = getCaretCoordinates(ta, u.cursor.head)
+                  const ta = textareaRef.current;
+                  const { left, top } = getCaretCoordinates(ta, u.cursor.head);
 
-                  const cs = window.getComputedStyle(ta)
-                  const borderLeft = parseFloat(cs.borderLeftWidth) || 0
-                  const borderTop = parseFloat(cs.borderTopWidth) || 0
+                  const cs = window.getComputedStyle(ta);
+                  const borderLeft = parseFloat(cs.borderLeftWidth) || 0;
+                  const borderTop = parseFloat(cs.borderTopWidth) || 0;
 
-                  const x = left - ta.scrollLeft + borderLeft
-                  const y = top - ta.scrollTop + borderTop
+                  const x = left - ta.scrollLeft + borderLeft;
+                  const y = top - ta.scrollTop + borderTop;
 
                   return (
                     <div
@@ -659,122 +760,225 @@ function EditorPage({ sessionId, username }) {
                         {u.user.name}
                       </div>
                     </div>
-                  )
+                  );
                 })}
             </div>
 
-
-            <div style={{
-              position: 'absolute',
-              top: '8px',
-              right: '8px',
-              fontSize: '12px',
-              color: '#d0d0d0',
-              backgroundColor: '#2a2a2a',
-              padding: '4px 8px',
-              borderRadius: '4px',
-              fontFamily: 'monospace'
-            }}>
-              {code.split('\n').length} lines
+            <div
+              style={{
+                position: "absolute",
+                top: "8px",
+                right: "8px",
+                fontSize: "12px",
+                color: "#d0d0d0",
+                backgroundColor: "#2a2a2a",
+                padding: "4px 8px",
+                borderRadius: "4px",
+                fontFamily: "monospace",
+              }}
+            >
+              {code.split("\n").length} lines
             </div>
           </div>
 
-          <div style={{ display: 'flex', gap: '12px', marginBottom: '24px' }}>
-            <button onClick={handleRun} style={{
-              padding: '10px 24px',
-              backgroundColor: '#2563eb',
-              color: 'white',
-              border: 'none',
-              borderRadius: '8px',
-              cursor: 'pointer',
-              fontWeight: '600',
-              fontSize: '14px'
-            }}
-              onMouseOver={(e) => e.target.style.backgroundColor = '#1d4ed8'}
-              onMouseOut={(e) => e.target.style.backgroundColor = '#2563eb'}
+          <div style={{ display: "flex", gap: "12px", marginBottom: "24px" }}>
+            <button
+              onClick={handleRun}
+              style={{
+                padding: "10px 24px",
+                backgroundColor: "#2563eb",
+                color: "white",
+                border: "none",
+                borderRadius: "8px",
+                cursor: "pointer",
+                fontWeight: "600",
+                fontSize: "14px",
+              }}
+              onMouseOver={(e) => (e.target.style.backgroundColor = "#1d4ed8")}
+              onMouseOut={(e) => (e.target.style.backgroundColor = "#2563eb")}
             >
               ▶ Run
             </button>
 
             <input
-              type="text"
+              type='text'
               value={title}
               onChange={(e) => setTitle(e.target.value)}
-              placeholder="Version title..."
+              placeholder='Version title...'
               style={{
                 flex: 1,
-                padding: '10px 16px',
-                border: '1px solid #d1d5db',
-                borderRadius: '8px',
-                fontSize: '14px',
-                outline: 'none'
+                padding: "10px 16px",
+                border: "1px solid #d1d5db",
+                borderRadius: "8px",
+                fontSize: "14px",
+                outline: "none",
               }}
             />
 
-            <button onClick={handleSave} style={{
-              padding: '10px 24px',
-              backgroundColor: '#16a34a',
-              color: 'white',
-              border: 'none',
-              borderRadius: '8px',
-              cursor: 'pointer',
-              fontWeight: '600',
-              fontSize: '14px'
-            }}
-              onMouseOver={(e) => e.target.style.backgroundColor = '#15803d'}
-              onMouseOut={(e) => e.target.style.backgroundColor = '#16a34a'}
+            <button
+              onClick={handleSave}
+              style={{
+                padding: "10px 24px",
+                backgroundColor: "#16a34a",
+                color: "white",
+                border: "none",
+                borderRadius: "8px",
+                cursor: "pointer",
+                fontWeight: "600",
+                fontSize: "14px",
+              }}
+              onMouseOver={(e) => (e.target.style.backgroundColor = "#15803d")}
+              onMouseOut={(e) => (e.target.style.backgroundColor = "#16a34a")}
             >
               Save
             </button>
           </div>
 
           <div>
-            <h3 style={{ fontSize: '18px', fontWeight: '600', marginBottom: '8px', color: '#374151' }}>Output</h3>
-            <pre style={{
-              backgroundColor: '#000000',
-              color: '#00ff00',
-              padding: '16px',
-              borderRadius: '8px',
-              overflow: 'auto',
-              maxHeight: '300px',
-              fontFamily: 'monospace',
-              fontSize: '13px',
-              border: '2px solid #1a1a1a'
-            }}>
+            <h3
+              style={{
+                fontSize: "18px",
+                fontWeight: "600",
+                marginBottom: "8px",
+                color: "#374151",
+              }}
+            >
+              Output
+            </h3>
+            <pre
+              style={{
+                backgroundColor: "#000000",
+                color: "#00ff00",
+                padding: "16px",
+                borderRadius: "8px",
+                overflow: "auto",
+                maxHeight: "300px",
+                fontFamily: "monospace",
+                fontSize: "13px",
+                border: "2px solid #1a1a1a",
+              }}
+            >
               {output || "No output yet. Click Run to execute."}
             </pre>
           </div>
         </div>
 
-        <div style={{ backgroundColor: 'white', borderRadius: '12px', boxShadow: '0 4px 6px rgba(0,0,0,0.1)', padding: '24px', border: '2px solid #e5e7eb', width: '90%' }}>
-          <h2 style={{ fontSize: '24px', fontWeight: 'bold', marginBottom: '16px', color: '#1f2937' }}>Version History</h2>
+        <div
+          style={{
+            backgroundColor: "white",
+            borderRadius: "12px",
+            boxShadow: "0 4px 6px rgba(0,0,0,0.1)",
+            padding: "24px",
+            border: "2px solid #e5e7eb",
+            width: "90%",
+          }}
+        >
+          {/* Header Container */}
+          <div
+            style={{
+              display: "flex",
+              justifyContent: "space-between",
+              alignItems: "center",
+              marginBottom: "16px",
+            }}
+          >
+            <h2
+              style={{
+                fontSize: "24px",
+                fontWeight: "bold",
+                color: "#1f2937",
+                margin: 0,
+              }}
+            >
+              Version History
+            </h2>
 
-          <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
+            {/* Refresh Button */}
+            <button
+              onClick={onRefreshClick}
+              onMouseOver={(e) =>
+                (e.currentTarget.style.backgroundColor = "#f3f4f6")
+              }
+              onMouseOut={(e) =>
+                (e.currentTarget.style.backgroundColor = "transparent")
+              }
+              onMouseDown={(e) => (e.currentTarget.style.outline = "none")} // Removes focus ring on click
+              style={{
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "center",
+                padding: "8px",
+                borderRadius: "50%",
+                border: "none",
+                outline: "none", // Ensures no border appears when clicked
+                backgroundColor: "transparent",
+                cursor: "pointer",
+                transition: "background-color 0.2s ease",
+                color: "#4b5563",
+                WebkitTapHighlightColor: "transparent", // Removes mobile highlight
+              }}
+              title='Refresh History'
+            >
+              <svg
+                className={isRefreshing ? "spin-animation" : ""} // Trigger animation
+                xmlns='http://www.w3.org/2000/svg'
+                width='20'
+                height='20'
+                viewBox='0 0 24 24'
+                fill='none'
+                stroke='currentColor'
+                strokeWidth='2'
+                strokeLinecap='round'
+                strokeLinejoin='round'
+              >
+                <path d='M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8'></path>
+                <path d='M21 3v5h-5'></path>
+                <path d='M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16'></path>
+                <path d='M8 16H3v5'></path>
+              </svg>
+            </button>
+          </div>
+
+          <div
+            style={{ display: "flex", flexDirection: "column", gap: "12px" }}
+          >
             {versions.length === 0 ? (
-              <p style={{ color: '#6b7280', fontSize: '14px' }}>No saved versions yet.</p>
+              <p style={{ color: "#6b7280", fontSize: "14px" }}>
+                No saved versions yet.
+              </p>
             ) : (
               versions.map((v) => (
                 <div
                   key={v.id}
                   onClick={() => loadVersion(v)}
                   style={{
-                    border: '1px solid #d1d5db',
-                    borderRadius: '8px',
-                    padding: '12px',
-                    cursor: 'pointer',
-                    transition: 'all 0.2s'
+                    border: "1px solid #d1d5db",
+                    borderRadius: "8px",
+                    padding: "12px",
+                    cursor: "pointer",
+                    transition: "all 0.2s",
                   }}
                   onMouseOver={(e) => {
-                    e.currentTarget.style.backgroundColor = '#eff6ff'
-                    e.currentTarget.style.borderColor = '#3b82f6'
+                    e.currentTarget.style.backgroundColor = "#eff6ff";
+                    e.currentTarget.style.borderColor = "#3b82f6";
                   }}
                   onMouseOut={(e) => {
-                    e.currentTarget.style.backgroundColor = 'white'
-                    e.currentTarget.style.borderColor = '#d1d5db'
+                    e.currentTarget.style.backgroundColor = "white";
+                    e.currentTarget.style.borderColor = "#d1d5db";
                   }}
                 >
-                  <div style={{ fontWeight: '600', color: '#1f2937' }}>{v.title}</div>
-                  <div style={{ fontSize: '12px', color: '#6b7280', marginTop: '4px' }}>{v.timestamp}</div>
+                  <div style={{ fontWeight: "600", color: "#1f2937" }}>
+                    {v.title}
+                  </div>
+                  <div
+                    style={{
+                      fontSize: "12px",
+                      color: "#6b7280",
+                      marginTop: "4px",
+                    }}
+                  >
+                    {v.timestamp}
+                  </div>
                 </div>
               ))
             )}
@@ -782,34 +986,34 @@ function EditorPage({ sessionId, username }) {
         </div>
       </div>
     </div>
-  )
+  );
 }
 
 // Main App Component
 export default function ServerlessFrontend() {
-  const [showLogin, setShowLogin] = useState(true)
-  const [sessionId, setSessionId] = useState(null)
-  const [username, setUsername] = useState(null)
+  const [showLogin, setShowLogin] = useState(true);
+  const [sessionId, setSessionId] = useState(null);
+  const [username, setUsername] = useState(null);
 
   useEffect(() => {
-    const urlSessionId = getSessionIdFromURL()
+    const urlSessionId = getSessionIdFromURL();
 
     if (urlSessionId) {
-      setSessionId(urlSessionId)
-      setShowLogin(false)
+      setSessionId(urlSessionId);
+      setShowLogin(false);
     }
-  }, [])
+  }, []);
 
   const handleJoin = (newSessionId, newUsername) => {
-    setSessionId(newSessionId)
-    setUsername(newUsername)
-    setSessionIdInURL(newSessionId)
-    setShowLogin(false)
-  }
+    setSessionId(newSessionId);
+    setUsername(newUsername);
+    setSessionIdInURL(newSessionId);
+    setShowLogin(false);
+  };
 
   if (showLogin) {
-    return <LoginPage onJoin={handleJoin} />
+    return <LoginPage onJoin={handleJoin} />;
   }
 
-  return <EditorPage sessionId={sessionId} username={username} />
+  return <EditorPage sessionId={sessionId} username={username} />;
 }
