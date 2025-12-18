@@ -1,12 +1,28 @@
 const { WebSocketServer } = require("ws");
+const http = require("http");
 const { setupWSConnection, getYDoc } = require("y-websocket/bin/utils");
 const Y = require("yjs");
 const { sendYjsUpdate } = require("./Versioning");
 
-const wss = new WebSocketServer({ port: 1234 });
+// Create HTTP server (for ALB health checks)
+const server = http.createServer((req, res) => {
+  if (req.url === "/") {
+    res.writeHead(200)
+    res.end("OK")
+  }
+})
+
+const PORT = process.env.PORT || 1234
+
+// Attach WebSocket server to HTTP server
+// const wss = new WebSocketServer({ port: PORT })
+const wss = new WebSocketServer({ server })
+console.log(`Yjs WebSocket server running on ws://0.0.0.0:${PORT}`)
+
 const roomState = new Map(); // { roomId: { patchBuffer: [], snapshotTimeout: null }}
 USER = "not_used";
 
+// Yjs connection handling
 wss.on("connection", async (conn, req) => {
   console.log("--- New Connection Detected ---");
 
@@ -78,4 +94,8 @@ wss.on("connection", async (conn, req) => {
   }
 });
 
-console.log("Yjs WebSocket server running on ws://localhost:1234");
+
+server.listen(PORT, "0.0.0.0", () => {
+  console.log(`Server listening on ${PORT}`)
+})
+// console.log("Yjs WebSocket server running on ws://localhost:1234");
