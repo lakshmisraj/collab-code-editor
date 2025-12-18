@@ -24,6 +24,16 @@ function setSessionIdInURL(sessionId) {
   );
 }
 
+function getTabId() {
+  let tabId = sessionStorage.getItem("tabId")
+  if (!tabId) {
+    tabId = crypto.randomUUID()
+    sessionStorage.setItem("tabId", tabId)
+  }
+  return tabId
+}
+
+
 // helper function to convert index to line/col
 function indexToLineCol(text, index) {
   const upTo = text.slice(0, index);
@@ -379,6 +389,20 @@ function EditorPage({ sessionId, username }) {
       awareness.off("change", handleAwarenessChange);
     };
   }, [providerRef.current]);
+
+  // Clear awareness on tab close/refresh ----------------------------------
+  useEffect(() => {
+    const provider = providerRef.current
+    if (!provider) return
+
+    const handleUnload = () => {
+      provider.awareness.setLocalState(null)
+    }
+
+    window.addEventListener("beforeunload", handleUnload)
+    return () => window.removeEventListener("beforeunload", handleUnload)
+  }, [])
+
 
   // Sync Yjs text changes to local state ----------------------------------
   useEffect(() => {
@@ -996,17 +1020,28 @@ export default function ServerlessFrontend() {
   const [username, setUsername] = useState(null);
 
   useEffect(() => {
-    const urlSessionId = getSessionIdFromURL();
+    const urlSessionId = getSessionIdFromURL()
+    if (!urlSessionId) return
 
-    if (urlSessionId) {
-      setSessionId(urlSessionId);
-      setShowLogin(false);
+    setSessionId(urlSessionId)
+
+    const tabId = getTabId()
+    const savedUsername = sessionStorage.getItem(
+      `username:${urlSessionId}:${tabId}`
+    )
+
+    if (savedUsername) {
+      setUsername(savedUsername)
+      setShowLogin(false)
     }
-  }, []);
+  }, [])
 
   const handleJoin = (newSessionId, newUsername) => {
     setSessionId(newSessionId);
     setUsername(newUsername);
+    const tabId = getTabId();
+    sessionStorage.setItem(`username:${newSessionId}:${tabId}`, newUsername);
+
     setSessionIdInURL(newSessionId);
     setShowLogin(false);
   };
