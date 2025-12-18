@@ -7,6 +7,10 @@ import {
   reconstructDocumentStates,
 } from "./VersioningHelpers";
 
+// env variables
+const EXECUTE_API = import.meta.env.VITE_EXECUTE_API
+const COLLAB_WSS = import.meta.env.VITE_COLLAB_WSS
+
 // session id helper functions -----------------
 
 function getSessionIdFromURL() {
@@ -266,7 +270,11 @@ function LoginPage({ onJoin }) {
         )}
 
         <button
-          onClick={handleJoinSession}
+          // onClick={handleJoinSession}
+          onClick={() => {
+            console.log("JOIN CLICKED", sessionId, username)
+            handleJoinSession();
+          }}
           style={{
             width: "100%",
             padding: "13px",
@@ -305,6 +313,7 @@ function LoginPage({ onJoin }) {
 
 // Main Editor Component ---------------------------------------------------
 function EditorPage({ sessionId, username }) {
+  console.log("EditorPage rendered", { sessionId, username })
   const [code, setCode] = useState(
     "// Write your function or request here\n\n"
   );
@@ -319,15 +328,22 @@ function EditorPage({ sessionId, username }) {
   const providerRef = useRef(null);
   const textareaRef = useRef(null);
 
+  console.log("EDITOR ENV", {
+  COLLAB_WSS,
+  EXECUTE_API
+})
+
   // Initialize Yjs and WebSocket provider----------------------------------
   useEffect(() => {
     console.log("-----Initializing Yjs");
-
-    if (!sessionId) return;
+    
+    if (!sessionId || !username) return;
 
     const ydoc = new Y.Doc();
     const provider = new WebsocketProvider(
-      "ws://localhost:1234", // local collab server for now
+      // "ws://localhost:1234", // local collab server for now
+      // COLLAB_WSS,
+      "ws://collab-server-lb-1497555051.us-east-1.elb.amazonaws.com",
       sessionId,
       ydoc
     );
@@ -356,7 +372,7 @@ function EditorPage({ sessionId, username }) {
       provider.destroy();
       ydoc.destroy();
     };
-  }, [sessionId]);
+  }, [sessionId, username]);
 
   // Handle presence awareness updates ---------------------------------------------------
   useEffect(() => {
@@ -445,7 +461,7 @@ function EditorPage({ sessionId, username }) {
     });
     try {
       const response = await fetch(
-        "https://ruv7giewq2.execute-api.us-east-1.amazonaws.com/dev/execute",
+        `${EXECUTE_API}/execute`,
         {
           method: "POST",
           headers: { "Content-Type": "application/json" },
@@ -1037,8 +1053,10 @@ export default function ServerlessFrontend() {
   }, [])
 
   const handleJoin = (newSessionId, newUsername) => {
+    console.log("HANDLE JOIN", newSessionId, newUsername)
     setSessionId(newSessionId);
     setUsername(newUsername);
+
     const tabId = getTabId();
     sessionStorage.setItem(`username:${newSessionId}:${tabId}`, newUsername);
 
@@ -1046,9 +1064,20 @@ export default function ServerlessFrontend() {
     setShowLogin(false);
   };
 
-  if (showLogin) {
-    return <LoginPage onJoin={handleJoin} />;
+  console.log("RENDER APP", { showLogin, sessionId, username })
+  if (!username || !sessionId) {
+    return (
+      <LoginPage
+        onJoin={handleJoin}
+        sessionId={sessionId}
+      />
+    )
   }
 
-  return <EditorPage sessionId={sessionId} username={username} />;
+  return (
+    <EditorPage
+      sessionId={sessionId}
+      username={username}
+    />
+  )
 }
