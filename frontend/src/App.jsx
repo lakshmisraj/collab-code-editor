@@ -6,7 +6,8 @@ import {
   generateFiveCharId,
   reconstructDocumentStates,
 } from "./VersioningHelpers";
-import { joinProject } from "./Project";
+import { joinProject, validateSessionExists } from "./Project";
+import { NotFoundPage } from "./components/NotFoundPage";
 
 // session id helper functions -----------------
 
@@ -997,25 +998,56 @@ export default function ServerlessFrontend() {
   const [showLogin, setShowLogin] = useState(true);
   const [sessionId, setSessionId] = useState(null);
   const [username, setUsername] = useState(null);
+  const [notFound, setNotFound] = useState(false);
+  const [checkingSession, setCheckingSession] = useState(true);
 
   useEffect(() => {
     const urlSessionId = getSessionIdFromURL();
 
-    if (urlSessionId) {
-      setSessionId(urlSessionId);
-      setShowLogin(false);
+    async function bootstrap() {
+      if (!urlSessionId) {
+        setCheckingSession(false);
+        return;
+      }
+
+      try {
+        const exists = await validateSessionExists(urlSessionId);
+
+        if (!exists) {
+          setNotFound(true);
+          return;
+        }
+
+        // Valid session
+        setSessionId(urlSessionId);
+        setShowLogin(false);
+      } catch (err) {
+        console.error(err);
+        setNotFound(true);
+      } finally {
+        setCheckingSession(false);
+      }
     }
+
+    bootstrap();
   }, []);
 
   const handleJoin = async (newSessionId, newUsername) => {
     await joinProject(newSessionId, newUsername);
 
-    // Only runs on success
     setSessionId(newSessionId);
     setUsername(newUsername);
     setSessionIdInURL(newSessionId);
     setShowLogin(false);
   };
+
+  if (checkingSession) {
+    return null; // or a spinner
+  }
+
+  if (notFound) {
+    return <NotFoundPage />;
+  }
 
   if (showLogin) {
     return <LoginPage onJoin={handleJoin} />;

@@ -22,3 +22,16 @@ export async function joinProject(sessionId, username) {
   const data = await response.json();
   return data.project;
 }
+
+export async function validateSessionExists(sessionId) {
+  const res = await fetch(
+    `${API_GATEWAY_URL}/join-project?sessionId=${sessionId}`
+  );
+
+  if (!res.ok) {
+    throw new Error("Failed to validate session");
+  }
+
+  const data = await res.json();
+  return data.exists === true;
+}
