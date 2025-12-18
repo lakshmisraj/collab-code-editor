@@ -3,9 +3,6 @@ import { WebsocketProvider } from "y-websocket"
 import { useState, useEffect, useRef } from "react"
 
 // session id helper functions -----------------
-function generateSessionId() {
-  return Math.random().toString(36).substring(2, 10)
-}
 
 function getSessionIdFromURL() {
   const params = new URLSearchParams(window.location.search)
