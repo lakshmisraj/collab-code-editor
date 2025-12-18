@@ -19,7 +19,14 @@ function setSessionIdInURL(sessionId) {
   )
 }
 
-// Login Component ---------------------------------------------------
+// helper function to convert index to line/col
+function indexToLineCol(text, index) {
+  const upTo = text.slice(0, index)
+  const lines = upTo.split("\n")
+  return { line: lines.length, col: lines[lines.length - 1].length + 1 }
+}
+
+// Login Component -----------------------------------------------------------
 function LoginPage({ onJoin }) {
   const [sessionId, setSessionId] = useState("")
   const [username, setUsername] = useState("")
@@ -217,7 +224,7 @@ function LoginPage({ onJoin }) {
 }
 
 // Main Editor Component ---------------------------------------------------
-function EditorPage({ sessionId }) {
+function EditorPage({ sessionId, username }) {
   const [code, setCode] = useState("// Write your function or request here\n\n")
   const [output, setOutput] = useState("")
   const [versions, setVersions] = useState([])
@@ -227,6 +234,7 @@ function EditorPage({ sessionId }) {
   const ydocRef = useRef(null)
   const ytextRef = useRef(null)
   const providerRef = useRef(null)
+  const textareaRef = useRef(null)
 
   // Initialize Yjs and WebSocket provider----------------------------------
   useEffect(() => {
@@ -243,13 +251,15 @@ function EditorPage({ sessionId }) {
 
     const ytext = ydoc.getText("code")
 
-    // Set a random user color for awareness
-    provider.awareness.setLocalState({
-      user: {
-        name: "User",
-        color: "#" + Math.floor(Math.random() * 16777215).toString(16),
-      },
-    })
+    // Set a random user name and color for awareness
+    if (username) {
+      provider.awareness.setLocalState({
+        user: {
+          name: username,
+          color: "#" + Math.floor(Math.random() * 16777215).toString(16),
+        },
+      })
+    }
 
     console.log("----- Yjs doc created:", ydoc)
     console.log("----- Yjs text created:", ytext)
@@ -267,17 +277,24 @@ function EditorPage({ sessionId }) {
 
   // Handle presence awareness updates ---------------------------------------------------
   useEffect(() => {
-    const provider = providerRef.current
-    if (!provider) return
+    if (!providerRef.current) return
+    
+    // const provider = providerRef.current
+    // if (!provider) return
 
-    const awareness = provider.awareness
+    const awareness = providerRef.current.awareness
 
     const handleAwarenessChange = () => {
-      const states = Array.from(awareness.getStates().values())
+      const states = Array.from(awareness.getStates().entries())
+
       // Extract user objects only
       const users = states
-        .map((state) => state.user)
-        .filter(Boolean)
+        .map(([clientId, state]) => ({
+          clientId,
+          user: state.user,
+          cursor: state.cursor,
+        }))
+        .filter((x) => x.user)
 
       setPresenceUsers(users)
     }
@@ -288,7 +305,7 @@ function EditorPage({ sessionId }) {
     return () => {
       awareness.off("change", handleAwarenessChange)
     }
-  }, [sessionId])
+  }, [providerRef.current])
 
   // Sync Yjs text changes to local state ----------------------------------
   useEffect(() => {
@@ -342,7 +359,7 @@ function EditorPage({ sessionId }) {
       } else {
         setOutput("No output")
       }
-      
+
     } catch (error) {
       setOutput("Error: " + error.message)
     }
@@ -365,6 +382,26 @@ function EditorPage({ sessionId }) {
     setCode(version.code)
     setTitle(version.title)
   }
+
+  const updateCursorAwareness = () => {
+    const provider = providerRef.current
+    const el = textareaRef.current
+    if (!provider || !el) return
+
+    const anchor = el.selectionStart ?? 0
+    const head = el.selectionEnd ?? anchor
+    const { line, col } = indexToLineCol(el.value, head)
+
+    provider.awareness.setLocalStateField("cursor", {
+      anchor,
+      head,
+      line,
+      col,
+      // keep a timestamp to show “active” users
+      ts: Date.now(),
+    })
+  }
+
 
   return (
     <div style={{ minHeight: '100vh', margin: 0, padding: '8px', backgroundColor: '#f3f4f6', boxSizing: 'border-box', width: '100vw' }}>
@@ -418,10 +455,49 @@ function EditorPage({ sessionId }) {
             </button>
           </div>
 
+          <div style={{ display: "flex", alignItems: "center", gap: "8px", marginBottom: "12px" }}>
+            <span style={{ fontSize: "14px", fontWeight: 600, color: "#374151" }}>In this session</span>
+
+            <div style={{ display: "flex", alignItems: "right", gap: "6px" }}>
+              {presenceUsers.map(({ clientId, user }) => (
+                <div
+                  key={clientId}
+                  title={user?.name || "User"}
+                  style={{
+                    width: 26,
+                    height: 26,
+                    borderRadius: "999px",
+                    backgroundColor: user.color || "#6b7280",
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "center",
+                    color: "white",
+                    fontSize: 12,
+                    fontWeight: 700,
+                    border: "2px solid white",
+                    boxShadow: "0 2px 4px rgba(0,0,0,0.15)",
+                    userSelect: "none",
+                  }}
+                >
+                  {(user?.name?.[0] || "?").toUpperCase()}
+                </div>
+              ))}
+            </div>
+          </div>
+
           <div style={{ position: 'relative', marginBottom: '16px' }}>
             <textarea
+              ref={textareaRef}
               value={code}
-              onChange={handleChange}
+              onChange={(e) => {
+                handleChange(e)
+                // selection might move as you type
+                requestAnimationFrame(updateCursorAwareness)
+              }}
+              onSelect={() => requestAnimationFrame(updateCursorAwareness)}
+              onKeyUp={() => requestAnimationFrame(updateCursorAwareness)}
+              onMouseUp={() => requestAnimationFrame(updateCursorAwareness)}
+              className="font-mono text-sm"
               placeholder="Write your code here..."
               spellCheck="false"
               style={{
@@ -456,15 +532,15 @@ function EditorPage({ sessionId }) {
 
           <div style={{ display: 'flex', gap: '12px', marginBottom: '24px' }}>
             <button onClick={handleRun} style={{
-                padding: '10px 24px',
-                backgroundColor: '#2563eb',
-                color: 'white',
-                border: 'none',
-                borderRadius: '8px',
-                cursor: 'pointer',
-                fontWeight: '600',
-                fontSize: '14px'
-              }}
+              padding: '10px 24px',
+              backgroundColor: '#2563eb',
+              color: 'white',
+              border: 'none',
+              borderRadius: '8px',
+              cursor: 'pointer',
+              fontWeight: '600',
+              fontSize: '14px'
+            }}
               onMouseOver={(e) => e.target.style.backgroundColor = '#1d4ed8'}
               onMouseOut={(e) => e.target.style.backgroundColor = '#2563eb'}
             >
@@ -487,15 +563,15 @@ function EditorPage({ sessionId }) {
             />
 
             <button onClick={handleSave} style={{
-                padding: '10px 24px',
-                backgroundColor: '#16a34a',
-                color: 'white',
-                border: 'none',
-                borderRadius: '8px',
-                cursor: 'pointer',
-                fontWeight: '600',
-                fontSize: '14px'
-              }}
+              padding: '10px 24px',
+              backgroundColor: '#16a34a',
+              color: 'white',
+              border: 'none',
+              borderRadius: '8px',
+              cursor: 'pointer',
+              fontWeight: '600',
+              fontSize: '14px'
+            }}
               onMouseOver={(e) => e.target.style.backgroundColor = '#15803d'}
               onMouseOut={(e) => e.target.style.backgroundColor = '#16a34a'}
             >
@@ -564,6 +640,7 @@ function EditorPage({ sessionId }) {
 export default function ServerlessFrontend() {
   const [showLogin, setShowLogin] = useState(true)
   const [sessionId, setSessionId] = useState(null)
+  const [username, setUsername] = useState(null)
 
   useEffect(() => {
     const urlSessionId = getSessionIdFromURL()
@@ -576,6 +653,7 @@ export default function ServerlessFrontend() {
 
   const handleJoin = (newSessionId, newUsername) => {
     setSessionId(newSessionId)
+    setUsername(newUsername)
     setSessionIdInURL(newSessionId)
     setShowLogin(false)
   }
@@ -584,5 +662,5 @@ export default function ServerlessFrontend() {
     return <LoginPage onJoin={handleJoin} />
   }
 
-  return <EditorPage sessionId={sessionId} />
+  return <EditorPage sessionId={sessionId} username={username} />
 }
