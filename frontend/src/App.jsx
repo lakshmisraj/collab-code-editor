@@ -18,9 +18,8 @@ function setSessionIdInURL(sessionId) {
     `${window.location.pathname}?${params.toString()}`
   )
 }
-// ----------------------------------------------------
 
-// Login Component
+// Login Component ---------------------------------------------------
 function LoginPage({ onJoin }) {
   const [sessionId, setSessionId] = useState("")
   const [username, setUsername] = useState("")
@@ -217,7 +216,7 @@ function LoginPage({ onJoin }) {
   )
 }
 
-// Main Editor Component
+// Main Editor Component ---------------------------------------------------
 function EditorPage({ sessionId }) {
   const [code, setCode] = useState("// Write your function or request here\n\n")
   const [output, setOutput] = useState("")
@@ -229,7 +228,7 @@ function EditorPage({ sessionId }) {
   const ytextRef = useRef(null)
   const providerRef = useRef(null)
 
-  // Initialize Yjs and WebSocket provider
+  // Initialize Yjs and WebSocket provider----------------------------------
   useEffect(() => {
     console.log("-----Initializing Yjs")
 
@@ -237,7 +236,7 @@ function EditorPage({ sessionId }) {
 
     const ydoc = new Y.Doc()
     const provider = new WebsocketProvider(
-      "ws://localhost:1234",
+      "ws://localhost:1234", // local collab server for now
       sessionId,
       ydoc
     )
@@ -266,7 +265,7 @@ function EditorPage({ sessionId }) {
     }
   }, [sessionId])
 
-  // Handle presence awareness updates
+  // Handle presence awareness updates ---------------------------------------------------
   useEffect(() => {
     const provider = providerRef.current
     if (!provider) return
@@ -275,6 +274,7 @@ function EditorPage({ sessionId }) {
 
     const handleAwarenessChange = () => {
       const states = Array.from(awareness.getStates().values())
+      // Extract user objects only
       const users = states
         .map((state) => state.user)
         .filter(Boolean)
@@ -290,6 +290,7 @@ function EditorPage({ sessionId }) {
     }
   }, [sessionId])
 
+  // Sync Yjs text changes to local state ----------------------------------
   useEffect(() => {
     if (!sessionId || !ytextRef.current) return
 
@@ -299,6 +300,7 @@ function EditorPage({ sessionId }) {
       setCode(ytext.toString())
     }
 
+    // Initial sync
     setCode(ytext.toString())
     ytext.observe(updateCode)
 
@@ -307,6 +309,7 @@ function EditorPage({ sessionId }) {
     }
   }, [sessionId])
 
+  // Handle local code edits--------------------------------
   const handleChange = (e) => {
     const newValue = e.target.value
     console.log("Local edit length:", newValue.length)
@@ -319,6 +322,7 @@ function EditorPage({ sessionId }) {
     })
   }
 
+  // Handle Run and Save actions---------------------------
   const handleRun = async () => {
     setOutput("Running...\n")
 
@@ -356,6 +360,7 @@ function EditorPage({ sessionId }) {
     setTitle("Untitled Version")
   }
 
+  // Load version from history---------------------------
   const loadVersion = (version) => {
     setCode(version.code)
     setTitle(version.title)
@@ -494,7 +499,7 @@ function EditorPage({ sessionId }) {
               onMouseOver={(e) => e.target.style.backgroundColor = '#15803d'}
               onMouseOut={(e) => e.target.style.backgroundColor = '#16a34a'}
             >
-              💾 Save
+              Save
             </button>
           </div>
 
