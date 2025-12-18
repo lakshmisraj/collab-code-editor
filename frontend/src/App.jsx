@@ -2,7 +2,7 @@ import * as Y from "yjs"
 import { WebsocketProvider } from "y-websocket"
 import { useState, useEffect, useRef } from "react"
 
-// session id helper functions -----------------
+// session id helper functions -------------------------------
 function generateSessionId() {
   return Math.random().toString(36).substring(2, 10)
 }
@@ -21,7 +21,14 @@ function setSessionIdInURL(sessionId) {
     `${window.location.pathname}?${params.toString()}`
   )
 }
-// ----------------------------------------------------
+
+// helper function to convert index to line/col
+function indexToLineCol(text, index) {
+  const upTo = text.slice(0, index)
+  const lines = upTo.split("\n")
+  return { line: lines.length, col: lines[lines.length - 1].length + 1 }
+}
+// ------------------------------------------------------------
 
 // main component
 export default function ServerlessFrontend() {
@@ -36,6 +43,7 @@ export default function ServerlessFrontend() {
   const ydocRef = useRef(null)
   const ytextRef = useRef(null)
   const providerRef = useRef(null)
+  const textareaRef = useRef(null)
 
   // Manage session ID in URL--------------------------------
   useEffect(() => {
@@ -65,12 +73,14 @@ export default function ServerlessFrontend() {
     const ytext = ydoc.getText("code")
 
     // Set a random user name and color for awareness
-    provider.awareness.setLocalState({
-      user: {
-        name: username,
-        color: "#" + Math.floor(Math.random() * 16777215).toString(16),
-      },
-    })
+    if (username) {
+      provider.awareness.setLocalState({
+        user: {
+          name: username,
+          color: "#" + Math.floor(Math.random() * 16777215).toString(16),
+        },
+      })
+    }
 
     console.log("----- Yjs doc created:", ydoc)
     console.log("----- Yjs text created:", ytext)
@@ -94,12 +104,16 @@ export default function ServerlessFrontend() {
     const awareness = provider.awareness
 
     const handleAwarenessChange = () => {
-      const states = Array.from(awareness.getStates().values())
+      const states = Array.from(awareness.getStates().entries())
 
       // Extract user objects only
       const users = states
-        .map((state) => state.user)
-        .filter(Boolean)
+        .map(([clientId, state]) => ({
+          clientId,
+          user: state.user,
+          cursor: state.cursor,
+        }))
+        .filter((x) => x.user)
 
       setPresenceUsers(users)
     }
@@ -166,7 +180,7 @@ export default function ServerlessFrontend() {
       } else {
         setOutput("No output")
       }
-      
+
     } catch (error) {
       setOutput("Error: " + error.message)
     }
@@ -189,6 +203,26 @@ export default function ServerlessFrontend() {
     setCode(version.code)
     setTitle(version.title)
   }
+
+  const updateCursorAwareness = () => {
+    const provider = providerRef.current
+    const el = textareaRef.current
+    if (!provider || !el) return
+
+    const anchor = el.selectionStart ?? 0
+    const head = el.selectionEnd ?? anchor
+    const { line, col } = indexToLineCol(el.value, head)
+
+    provider.awareness.setLocalStateField("cursor", {
+      anchor,
+      head,
+      line,
+      col,
+      // keep a timestamp to show “active” users
+      ts: Date.now(),
+    })
+  }
+
 
   return (
     <div style={{ minHeight: '100vh', margin: 0, padding: '8px', backgroundColor: '#f3f4f6', boxSizing: 'border-box', width: '100vw' }}>
@@ -250,11 +284,49 @@ export default function ServerlessFrontend() {
             </button>
           </div>
 
+          <div style={{ display: "flex", alignItems: "center", gap: "8px", marginBottom: "12px" }}>
+            <span style={{ fontSize: "14px", fontWeight: 600, color: "#374151" }}>In this session</span>
+
+            <div style={{ display: "flex", alignItems: "right", gap: "6px" }}>
+              {presenceUsers.map(({ clientId, user }) => (
+                <div
+                  key={clientId}
+                  title={user?.name || "User"}
+                  style={{
+                    width: 26,
+                    height: 26,
+                    borderRadius: "999px",
+                    backgroundColor: user.color || "#6b7280",
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "center",
+                    color: "white",
+                    fontSize: 12,
+                    fontWeight: 700,
+                    border: "2px solid white",
+                    boxShadow: "0 2px 4px rgba(0,0,0,0.15)",
+                    userSelect: "none",
+                  }}
+                >
+                  {(user?.name?.[0] || "?").toUpperCase()}
+                </div>
+              ))}
+            </div>
+          </div>
+
           <div style={{ position: 'relative', marginBottom: '16px' }}>
             <textarea
-              className="font-mono text-sm"
+              ref={textareaRef}
               value={code}
-              onChange={handleChange}
+              onChange={(e) => {
+                handleChange(e)
+                // selection might move as you type
+                requestAnimationFrame(updateCursorAwareness)
+              }}
+              onSelect={() => requestAnimationFrame(updateCursorAwareness)}
+              onKeyUp={() => requestAnimationFrame(updateCursorAwareness)}
+              onMouseUp={() => requestAnimationFrame(updateCursorAwareness)}
+              className="font-mono text-sm"
               placeholder="Write your code here..."
               spellCheck="false"
               style={{
