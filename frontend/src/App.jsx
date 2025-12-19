@@ -94,6 +94,25 @@ function getCaretCoordinates(textarea, index) {
   };
 }
 
+function copyToClipboard(text) {
+  if (navigator.clipboard && window.isSecureContext) {
+    // for https or localhost
+    return navigator.clipboard.writeText(text)
+  } else {
+    // Fallback for HTTP / S3
+    const textArea = document.createElement("textarea")
+    textArea.value = text
+    textArea.style.position = "fixed" // avoid scroll
+    textArea.style.opacity = "0"
+    document.body.appendChild(textArea)
+    textArea.focus()
+    textArea.select()
+    document.execCommand("copy")
+    document.body.removeChild(textArea)
+  }
+}
+
+
 // Login Component -----------------------------------------------------------
 function LoginPage({ onJoin, initialSessionId }) {
   const [sessionId, setSessionId] = useState(initialSessionId || "");
@@ -646,7 +665,7 @@ function EditorPage({ sessionId, username }) {
               {sessionId}
             </code>
             <button
-              onClick={() => navigator.clipboard.writeText(sessionId)}
+              onClick={() => copyToClipboard(sessionId)}
               style={{
                 padding: "6px 10px",
                 backgroundColor: "#2563eb",
